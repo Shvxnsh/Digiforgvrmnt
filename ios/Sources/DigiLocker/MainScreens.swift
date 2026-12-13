@@ -278,43 +278,49 @@ struct LockerSearch: View {
     private var isFiltering: Bool { !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                VStack(alignment: .leading, spacing: 18) {
-                    LockerWordmark().frame(height: 43)
-                    Text("Find your documents in DigiLocker").font(LockerStyle.font(27, .bold, relativeTo: .title))
+        VStack(spacing: 0) {
+            LockerWordmark()
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .padding(.horizontal, 20)
+                .background(LockerStyle.purple)
+
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    Text("Find your documents in DigiLocker")
+                        .font(LockerStyle.font(27, .bold, relativeTo: .title))
                         .lineSpacing(3)
                         .accessibilityAddTraits(.isHeader)
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 25)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background {
-                    LockerCurve().fill(LockerStyle.purple)
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 82, weight: .light))
-                        .foregroundStyle(.white.opacity(0.14))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .padding(.trailing, 16)
-                        .accessibilityHidden(true)
-                }
-                Section {
-                    if isFiltering {
-                        LockerDocumentResults(query: query, open: open, showOptions: false)
-                            .padding(.horizontal, 16).padding(.top, 12)
-                    } else {
-                        browse
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 16)
+                        .padding(.bottom, 33)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background {
+                            LockerCurve().fill(LockerStyle.purple)
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 82, weight: .light))
+                                .foregroundStyle(.white.opacity(0.14))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                                .padding(.trailing, 16)
+                                .accessibilityHidden(true)
+                        }
+                    Section {
+                        if isFiltering {
+                            LockerDocumentResults(query: query, open: open, showOptions: false)
+                                .padding(.horizontal, 16).padding(.top, 12)
+                        } else {
+                            browse
+                        }
+                    } header: {
+                        LockerSearchBar(placeholder: "Search for documents", query: $query)
+                            .padding(.horizontal, 18).padding(.vertical, 6)
+                            .background(LockerStyle.surface)
                     }
-                } header: {
-                    LockerSearchBar(placeholder: "Search for documents", query: $query)
-                        .padding(.horizontal, 18).padding(.vertical, 6)
-                        .background(LockerStyle.surface)
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
+            .scrollIndicators(.hidden)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .scrollIndicators(.hidden)
         .background(LockerStyle.surface)
     }
 
