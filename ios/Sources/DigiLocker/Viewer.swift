@@ -108,12 +108,14 @@ private struct LockerDocumentProfile: View {
                 Color.black.opacity(0.51).ignoresSafeArea()
                     .onTapGesture(perform: close)
                     .accessibilityHidden(true)
-                ScrollView {
+                ViewThatFits(in: .vertical) {
                     panel.padding(5)
+                    ScrollView {
+                        panel.padding(5)
+                    }
+                    .scrollBounceBehaviorIfAvailable()
                 }
-                .scrollBounceBehaviorIfAvailable()
                 .frame(maxWidth: min(400, geometry.size.width - 35))
-                .fixedSize(horizontal: false, vertical: true)
                 .frame(maxHeight: geometry.size.height - 24)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
