@@ -88,11 +88,11 @@ struct LockerWordmark: View {
         HStack(spacing: 5) {
             LockerArt(name: "india_emblem_white").frame(width: 14, height: 23)
             LockerArt(name: "brand_mark_white").frame(width: 23, height: 23)
-            Text("DigiLocker Beta").font(LockerStyle.font(19, .bold))
+            Text("DigiLocker").font(LockerStyle.font(19, .bold))
         }
         .foregroundStyle(.white)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("DigiLocker Beta")
+        .accessibilityLabel("DigiLocker")
     }
 }
 

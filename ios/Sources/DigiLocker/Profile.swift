@@ -302,7 +302,7 @@ struct LockerProfileScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LockerHeader("My Profile · Beta", color: LockerStyle.purple, tint: .white) {
+            LockerHeader("My Profile", color: LockerStyle.purple, tint: .white) {
                 HStack(spacing: 0) {
                     Button { Task { await library.refreshProfile() } } label: {
                         Image(systemName: "arrow.clockwise").frame(width: 39, height: 44)

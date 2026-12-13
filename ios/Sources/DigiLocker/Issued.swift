@@ -8,7 +8,7 @@ struct LockerIssued: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Issued Documents · Beta").font(LockerStyle.font(18, .bold, relativeTo: .headline))
+            Text("Issued Documents").font(LockerStyle.font(18, .bold, relativeTo: .headline))
                 .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .padding(.horizontal, 18).background(LockerStyle.purple)
                 .accessibilityAddTraits(.isHeader)
