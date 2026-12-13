@@ -17,5 +17,5 @@ Install `app/build/outputs/apk/debug/app-debug.apk` on Android 8.0 or newer. The
 ## Prototype scope
 
 - Imports live in the Android app's private, no-backup storage and are removed when the app is uninstalled. The app requests no network access. Sharing uses Android read grants for the chosen files.
-- Use synthetic IDs and profile data for demonstrations. The Android build provides no issuer verification or live DigiLocker integration.
+- Use synthetic IDs and profile data for demonstrations. The profile badge reads **Verified · Demo**. The Android build provides no issuer verification or live DigiLocker integration.
 - Home, Search, Menu, and My Profile use the supplied references. Search cards filter the documents saved in the app.

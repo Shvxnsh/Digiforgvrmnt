@@ -80,6 +80,8 @@ public final class MainActivity extends Activity {
     private int pages;
     private int renderRequest;
     private int returnScroll;
+    private String savedSearch = "";
+    private String savedIssuedSearch = "";
     private ProgressBar viewerLoading;
     private boolean saving;
 
@@ -97,6 +99,8 @@ public final class MainActivity extends Activity {
             ArrayList<Uri> restored = state.getParcelableArrayList("selection");
             if (restored != null) selected.addAll(restored);
             importType = state.getString("type", TYPES[0]);
+            savedSearch = state.getString("search", "");
+            savedIssuedSearch = state.getString("issuedSearch", "");
             String id = state.getString("replacing");
             if (id != null) {
                 try { replacing = store.read(id); } catch (Exception ignored) {}
@@ -109,6 +113,8 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putString("screen", screen.name());
         state.putString("type", importType);
+        state.putString("search", savedSearch);
+        state.putString("issuedSearch", savedIssuedSearch);
         state.putParcelableArrayList("selection", selected);
         if (importName != null) state.putString("name", importName.getText().toString());
         if (replacing != null) state.putString("replacing", replacing.id());
@@ -305,8 +311,12 @@ public final class MainActivity extends Activity {
         addInset(body, button("+ Add document", 15, VIOLET, WHITE, () -> beginImport(null)), 17, 0, 10, 45);
         results = column();
         body.addView(results);
-        showResults("");
-        watchSearch(filter, () -> showResults(filter.getText().toString()));
+        filter.setText(savedIssuedSearch);
+        showResults(savedIssuedSearch);
+        watchSearch(filter, () -> {
+            savedIssuedSearch = filter.getText().toString();
+            showResults(savedIssuedSearch);
+        });
     }
 
     private void search() {
@@ -346,12 +356,16 @@ public final class MainActivity extends Activity {
         results = column();
         body.addView(results);
         results.setVisibility(View.GONE);
-        watchSearch(field, () -> {
+        Runnable update = () -> {
+            savedSearch = field.getText().toString();
             String query = field.getText().toString().trim();
             browse.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
             results.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
             if (!query.isEmpty()) showResults(query);
-        });
+        };
+        field.setText(savedSearch);
+        update.run();
+        watchSearch(field, update);
     }
 
     private void watchSearch(EditText filter, Runnable update) {
@@ -367,10 +381,10 @@ public final class MainActivity extends Activity {
     private void showResults(String query) {
         if (results == null) return;
         results.removeAllViews();
-        String match = query.trim().toLowerCase(Locale.ROOT);
+        String match = normalizeSearch(query);
         int hits = 0;
         for (DocumentStore.Entry entry : documents) {
-            if (!(entry.name() + " " + entry.type()).toLowerCase(Locale.ROOT).contains(match)) continue;
+            if (!normalizeSearch(entry.name() + " " + entry.type()).contains(match)) continue;
             documentRow(entry);
             hits++;
         }
@@ -387,6 +401,10 @@ public final class MainActivity extends Activity {
             empty.addView(hint);
             addInset(results, empty, 17, 10, 12);
         }
+    }
+
+    private static String normalizeSearch(String value) {
+        return value.trim().toLowerCase(Locale.ROOT).replace("aadhar", "aadhaar").replace("license", "licence");
     }
 
     private void documentRow(DocumentStore.Entry entry) {
@@ -594,6 +612,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     documents = updated;
+                    savedIssuedSearch = "";
                     saving = false;
                     selected.clear();
                     replacing = null;
@@ -869,7 +888,16 @@ public final class MainActivity extends Activity {
         body.addView(header, new LinearLayout.LayoutParams(-1, dp(198)));
         TextView name = label(profileName(), 24, INK, true);
         name.setGravity(Gravity.CENTER);
-        addInset(body, name, 16, 1, 14);
+        addInset(body, name, 16, 1, 10);
+        TextView verification = label("✓  Verified · Demo", 12, WHITE, false);
+        verification.setGravity(Gravity.CENTER);
+        verification.setPadding(dp(10), 0, dp(10), 0);
+        verification.setBackground(shape(0xff2da45c, 14));
+        verification.setContentDescription("Verified demo badge. No issuer verification was performed.");
+        LinearLayout.LayoutParams badge = new LinearLayout.LayoutParams(-2, dp(23));
+        badge.gravity = Gravity.CENTER_HORIZONTAL;
+        badge.bottomMargin = dp(10);
+        body.addView(verification, badge);
         TextView vcard = button("Generate vCard   ▦", 16, 0xffdaf5fc, INK, this::chooseVCardLocation);
         LinearLayout.LayoutParams vcardParams = new LinearLayout.LayoutParams(-2, dp(40));
         vcardParams.gravity = Gravity.CENTER_HORIZONTAL;
@@ -988,6 +1016,10 @@ public final class MainActivity extends Activity {
     }
 
     private void chooseVCardLocation() {
+        if (getPreferences(MODE_PRIVATE).getString("Name", "").trim().isEmpty()) {
+            toast("Add your name in Settings first");
+            return;
+        }
         Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("text/x-vcard").putExtra(Intent.EXTRA_TITLE, "contact.vcf");
         startActivityForResult(create, EXPORT_VCARD);
