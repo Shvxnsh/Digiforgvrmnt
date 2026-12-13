@@ -8,7 +8,7 @@ struct LockerIssued: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Issued Documents").font(LockerStyle.font(18, .bold, relativeTo: .headline))
+            Text("Issued Documents · Beta").font(LockerStyle.font(18, .bold, relativeTo: .headline))
                 .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
                 .padding(.horizontal, 18).background(LockerStyle.purple)
                 .accessibilityAddTraits(.isHeader)
@@ -75,7 +75,6 @@ private struct LockerDocumentRow: View {
                     IssuerArt(type: document.type).frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(document.name).font(LockerStyle.font(15, .semibold))
-                        ImportedLabel()
                         if let number = document.maskedNumber, !document.lastFour.isEmpty {
                             Text(number).font(LockerStyle.font(13)).foregroundStyle(.secondary)
                                 .monospacedDigit()
@@ -170,9 +169,7 @@ struct LockerImport: View {
                     }
                 }
                 Section {
-                    if editsDetails {
-                        ImportedLabel()
-                    } else {
+                    if !editsDetails {
                         Button { showFiles = true } label: { Label("Choose files", systemImage: "folder") }
                         Button {
                             selection = []

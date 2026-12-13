@@ -19,14 +19,13 @@ struct LockerViewer: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                LockerHeader(document.name, titleAlignment: .leading) {
+                LockerHeader("\(document.name) · Beta", titleAlignment: .leading) {
                     Button { setProfile(true) } label: {
                         LockerAvatar(photo: library.portrait, name: library.profile.displayName,
                                      size: 39, ring: LockerStyle.ring, stroke: 2)
                             .frame(width: 48, height: 48)
                     }.accessibilityLabel("Open profile card")
                 }
-                ImportedLabel().padding(.top, 6)
                 Group {
                     if document.isPDF, let url = urls.first {
                         PDFPageView(url: url, page: $page, count: $pdfPages, reset: reset)
@@ -189,7 +188,7 @@ private struct LockerDocumentProfile: View {
             .onAppear { focused = true }
         }
         .overlay(alignment: .bottom) {
-            Text("Self-entered profile").font(.caption.weight(.semibold))
+            Text("DigiLocker Beta").font(.caption.weight(.semibold))
                 .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
                 .background(LockerStyle.purple, in: Capsule()).offset(y: 11)
         }

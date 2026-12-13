@@ -297,10 +297,12 @@ struct LockerProfileScreen: View {
     let open: (LockerRoute) -> Void
     let unavailable: () -> Void
     @State private var export = false
+    @State private var visible = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(spacing: 0) {
-            LockerHeader("My Profile", color: LockerStyle.purple, tint: .white) {
+            LockerHeader("My Profile · Beta", color: LockerStyle.purple, tint: .white) {
                 HStack(spacing: 0) {
                     Button { Task { await library.refreshProfile() } } label: {
                         Image(systemName: "arrow.clockwise").frame(width: 39, height: 44)
@@ -313,15 +315,16 @@ struct LockerProfileScreen: View {
             ScrollView {
                 VStack(spacing: 13) {
                     LockerAvatar(photo: library.portrait, name: library.profile.displayName, size: 160, stroke: 9)
+                        .scaleEffect(visible || reduceMotion ? 1 : 0.88)
+                        .onAppear {
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.26)) { visible = true }
+                        }
                         .padding(.top, 34)
                         .frame(maxWidth: .infinity)
                         .background(alignment: .top) { LockerCurve().fill(LockerStyle.purple).frame(height: 153) }
                     Text(library.profile.displayName).font(LockerStyle.font(24, .bold, relativeTo: .title2))
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 18)
-                    Label("Self-entered profile", systemImage: "person")
-                        .font(.subheadline).foregroundStyle(.white)
-                        .padding(.horizontal, 11).padding(.vertical, 4).background(LockerStyle.purple, in: Capsule())
                     Button(action: exportContact) {
                         LockerAction(title: "Generate vCard", icon: "qrcode", tint: LockerStyle.ink, fill: LockerStyle.ice)
                     }.buttonStyle(.plain)

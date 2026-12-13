@@ -18,7 +18,7 @@ struct LockerHome: View {
     private let bannerTimer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
 
     private let utilities: [(String, String, String?)] = [
-        ("Authenticator", "lock.shield", nil), ("Drive", "folder.fill", nil),
+        ("Authenticator", "lock.shield", "ref_phone"), ("Drive", "folder.fill", "ref_drive"),
         ("Verifiable Credential", "person.text.rectangle", "ref_credential"),
         ("Govt. Employee", "building.columns", "india_emblem_dark"),
         ("Nominee", "person.2", "ref_nominee"), ("My Consent", "checkmark.shield", nil),
@@ -122,7 +122,7 @@ struct LockerHome: View {
                 }.buttonStyle(.plain)
             }
         }
-        .frame(height: textSize.isAccessibilitySize ? 265 : 179)
+        .frame(height: textSize.isAccessibilitySize ? 215 : 166)
     }
 
     private var banners: some View {
@@ -255,12 +255,11 @@ private struct LockerDocumentCard: View {
                 Spacer(minLength: 0)
             }
             Spacer(minLength: 0)
-            ImportedLabel().frame(maxWidth: .infinity)
             Text(document.type.issuer).font(LockerStyle.font(12)).multilineTextAlignment(.center)
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
         .padding(16)
-        .frame(width: 261, height: textSize.isAccessibilitySize ? 260 : 174)
+        .frame(width: 261, height: textSize.isAccessibilitySize ? 210 : 161)
         .background(.white)
         .overlay(alignment: .bottomTrailing) {
             if document.type.art != nil {
