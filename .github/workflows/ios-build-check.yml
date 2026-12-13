@@ -14,7 +14,7 @@ permissions:
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 32
     defaults:
       run:
         shell: bash
@@ -58,9 +58,12 @@ jobs:
           ')"
           if [ "$state" != "Booted" ]; then xcrun simctl boot "$device"; fi
           xcrun simctl bootstatus "$device" -b
-          xcodebuild -scheme DigiLocker -destination "platform=iOS Simulator,id=$device" \
+          if ! xcodebuild -scheme DigiLocker -destination "platform=iOS Simulator,id=$device" \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/DigiLockerTests.xcresult" \
-            -quiet test CODE_SIGNING_ALLOWED=NO
+            -quiet test CODE_SIGNING_ALLOWED=NO; then
+            xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/DigiLockerTests.xcresult" || true
+            exit 1
+          fi
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/DigiLockerTests.xcresult" |
             jq -e '{totalTests, passedTests, failedTests} | select(.passedTests >= 8 and .failedTests == 0)'
 

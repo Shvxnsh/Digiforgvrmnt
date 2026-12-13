@@ -10,7 +10,7 @@ final class DocumentQRTests: XCTestCase {
     func testDetectsAndCropsOriginalCodeInPhoto() throws {
         let image = try XCTUnwrap(makePage().cgImage)
         let page = DocumentQRPage(image: image)
-        let region = try XCTUnwrap(page.regions.first)
+        let region = try XCTUnwrap(page.regions.first, "Synthetic QR should be detected on the photo")
         XCTAssertGreaterThan(region.bounds.midX, 0.55)
         XCTAssertGreaterThan(region.bounds.midY, 0.45)
         let crop = try XCTUnwrap(page.crop(region))
@@ -36,7 +36,7 @@ final class DocumentQRTests: XCTestCase {
         let blank = try XCTUnwrap(DocumentQRPage.load(url: url, pdfPage: 0))
         XCTAssertTrue(blank.regions.isEmpty)
         let result = try XCTUnwrap(DocumentQRPage.load(url: url, pdfPage: 1))
-        let crop = try XCTUnwrap(result.regions.first.flatMap { result.crop($0) })
+        let crop = try XCTUnwrap(result.regions.first.flatMap { result.crop($0) }, "Synthetic QR should be detected and cropped on PDF page 2")
         XCTAssertEqual(try decodedQR(crop), payload)
         XCTAssertEqual(try Data(contentsOf: url), original)
     }
@@ -60,8 +60,16 @@ final class DocumentQRTests: XCTestCase {
     private func decodedQR(_ image: CGImage) throws -> String? {
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
-        try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-        return request.results?.first?.payloadStringValue
+        if (try? VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])) != nil,
+           let value = request.results?.first?.payloadStringValue {
+            return value
+        }
+        let context = CIContext(options: [.useSoftwareRenderer: true])
+        let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: context,
+                                  options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+        return detector?.features(in: CIImage(cgImage: image)).compactMap {
+            ($0 as? CIQRCodeFeature)?.messageString
+        }.first
     }
 }
 

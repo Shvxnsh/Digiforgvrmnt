@@ -1,3 +1,4 @@
+import CoreImage
 import ImageIO
 import PDFKit
 import SwiftUI
@@ -35,11 +36,31 @@ struct DocumentQRPage: Sendable {
 
     init(image: CGImage) {
         self.image = image
+        let imageRect = CGRect(x: 0, y: 0, width: CGFloat(image.width), height: CGFloat(image.height))
         let request = VNDetectBarcodesRequest()
         request.symbologies = [.qr]
-        try? VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
-        regions = (request.results ?? []).compactMap { observation in
-            let rect = observation.boundingBox
+        let detected: [CGRect]
+        do {
+            try VNImageRequestHandler(cgImage: image, orientation: .up).perform([request])
+            detected = (request.results ?? []).map(\.boundingBox)
+        } catch {
+            detected = []
+        }
+        let boxes: [CGRect]
+        if detected.isEmpty {
+            let context = CIContext(options: [.useSoftwareRenderer: true])
+            let detector = CIDetector(ofType: CIDetectorTypeQRCode, context: context,
+                                      options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
+            boxes = (detector?.features(in: CIImage(cgImage: image)) ?? []).compactMap { feature in
+                guard feature is CIQRCodeFeature else { return nil }
+                let box = feature.bounds
+                return CGRect(x: box.minX / imageRect.width, y: box.minY / imageRect.height,
+                              width: box.width / imageRect.width, height: box.height / imageRect.height)
+            }
+        } else {
+            boxes = detected
+        }
+        regions = boxes.compactMap { rect in
             let bounds = CGRect(x: rect.minX, y: 1 - rect.maxY, width: rect.width, height: rect.height)
                 .intersection(Self.canvas)
             return bounds.isEmpty ? nil : DocumentQRRegion(bounds: bounds)
@@ -47,7 +68,7 @@ struct DocumentQRPage: Sendable {
         .sorted { ($0.bounds.minY, $0.bounds.minX) < ($1.bounds.minY, $1.bounds.minX) }
     }
 
-    func crop(_ region: DocumentQRRegion, padding: CGFloat = 0.10) -> CGImage? {
+    func crop(_ region: DocumentQRRegion, padding: CGFloat = 0.20) -> CGImage? {
         let rect = region.bounds
         let expanded = rect.insetBy(dx: -rect.width * padding, dy: -rect.height * padding)
             .intersection(Self.canvas)
@@ -61,12 +82,10 @@ struct DocumentQRPage: Sendable {
     static func region(at point: CGPoint, in rect: CGRect, among regions: [DocumentQRRegion]) -> DocumentQRRegion? {
         guard rect.width > 0, rect.height > 0, rect.contains(point) else { return nil }
         let normalized = CGPoint(x: (point.x - rect.minX) / rect.width, y: (point.y - rect.minY) / rect.height)
-        return regions.min {
-            distance(from: normalized, to: $0.bounds) < distance(from: normalized, to: $1.bounds)
-        }.flatMap {
-            $0.bounds.insetBy(dx: -min(10 / rect.width, 0.035), dy: -min(10 / rect.height, 0.035))
-                .contains(normalized) ? $0 : nil
-        }
+        return regions
+            .filter { $0.bounds.insetBy(dx: -min(10 / rect.width, 0.035), dy: -min(10 / rect.height, 0.035))
+                .contains(normalized) }
+            .min { distance(from: normalized, to: $0.bounds) < distance(from: normalized, to: $1.bounds) }
     }
 
     private static func distance(from point: CGPoint, to rect: CGRect) -> CGFloat {
