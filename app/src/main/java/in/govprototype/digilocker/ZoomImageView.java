@@ -57,9 +57,11 @@ final class ZoomImageView extends View {
         float next = Math.min(5, Math.max(1, requested));
         float ratio = next / scale;
         float x = focusX - getWidth() / 2f;
-        float y = focusY - getHeight() / 2f;
         offsetX = x - (x - offsetX) * ratio;
-        offsetY = y - (y - offsetY) * ratio;
+        if (bitmap != null) {
+            float center = centerY(scale);
+            offsetY = focusY - centerY(next) - (focusY - center - offsetY) * ratio;
+        }
         scale = next;
         constrain();
         invalidate();
@@ -78,13 +80,17 @@ final class ZoomImageView extends View {
         return Math.min((float) getWidth() / bitmap.getWidth(), (float) getHeight() / bitmap.getHeight());
     }
 
+    private float centerY(float zoom) {
+        return Math.min(getHeight(), bitmap.getHeight() * fit() * zoom) / 2f;
+    }
+
     @Override protected void onDraw(Canvas canvas) {
         if (bitmap == null) return;
         float factor = fit() * scale;
         float width = bitmap.getWidth() * factor;
         float height = bitmap.getHeight() * factor;
         float left = (getWidth() - width) / 2 + offsetX;
-        float top = (getHeight() - height) / 2 + offsetY;
+        float top = centerY(scale) - height / 2 + offsetY;
         box.set(left, top, left + width, top + height);
         canvas.drawBitmap(bitmap, null, box, paint);
     }

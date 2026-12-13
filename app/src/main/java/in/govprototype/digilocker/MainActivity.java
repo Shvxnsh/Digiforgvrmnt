@@ -192,7 +192,8 @@ public final class MainActivity extends Activity {
         int cardWidth = Math.min(272, Math.max(220, (int)(getResources().getDisplayMetrics().widthPixels /
                 getResources().getDisplayMetrics().density * .69)));
         for (DocumentStore.Entry entry : documents) {
-            addCard(cards, entry.name(), "Added manually", entry.type(), kind(entry.type()),
+            String format = entry.pages().get(0).mime().equals("application/pdf") ? "PDF document" : "Photo document";
+            addCard(cards, entry.name(), "Added manually", format, kind(entry.type()),
                     cardWidth, () -> open(entry));
         }
         addCard(cards, "Add document", "PDF or photos", "Add to Issued", "add", cardWidth, () -> beginImport(null));
@@ -669,6 +670,8 @@ public final class MainActivity extends Activity {
         tab(nav, "Issued", "issued", Screen.ISSUED);
         tab(nav, "Menu", "profile", Screen.MENU);
         TextView umang = button("UMANG", 12, 0xffef7417, WHITE, this::serviceUnavailable);
+        umang.setSingleLine(true);
+        umang.setPadding(dp(5), 0, dp(5), 0);
         LinearLayout.LayoutParams badge = new LinearLayout.LayoutParams(dp(64), dp(39));
         badge.leftMargin = dp(2);
         nav.addView(umang, badge);
