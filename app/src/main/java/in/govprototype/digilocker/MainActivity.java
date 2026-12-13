@@ -281,7 +281,7 @@ public final class MainActivity extends Activity {
         card.setElevation(dp(2));
         card.setPadding(dp(12), dp(16), dp(12), dp(14));
         LinearLayout top = row();
-        View mark = graphic(icon, icon.equals("aadhaar") ? 0xffdf6c26 : VIOLET);
+        View mark = graphic(icon, icon.equals("identity") ? 0xffc75a24 : VIOLET);
         top.addView(mark, new LinearLayout.LayoutParams(dp(56), dp(62)));
         LinearLayout copy = column();
         TextView name = label(title, 17, INK, true);
@@ -411,7 +411,9 @@ public final class MainActivity extends Activity {
         LinearLayout card = row();
         card.setBackground(touch(WHITE, 9));
         card.setPadding(dp(12), dp(7), dp(4), dp(7));
-        card.addView(graphic(kind(entry.type()), VIOLET), new LinearLayout.LayoutParams(dp(42), dp(42)));
+        String icon = kind(entry.type());
+        card.addView(graphic(icon, icon.equals("identity") ? 0xffc75a24 : VIOLET),
+                new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout text = column();
         text.setPadding(dp(9), dp(4), 0, dp(4));
         text.addView(label(entry.name(), 16, INK, true));
@@ -638,6 +640,13 @@ public final class MainActivity extends Activity {
         if (screen != Screen.VIEWER) {
             previous = screen;
             returnScroll = scroll == null ? 0 : scroll.getScrollY();
+        }
+        View focused = getCurrentFocus();
+        if (focused instanceof EditText) {
+            android.view.inputmethod.InputMethodManager keyboard =
+                    getSystemService(android.view.inputmethod.InputMethodManager.class);
+            if (keyboard != null) keyboard.hideSoftInputFromWindow(focused.getWindowToken(), 0);
+            focused.clearFocus();
         }
         viewing = entry;
         page = 0;
@@ -1211,7 +1220,6 @@ public final class MainActivity extends Activity {
 
     private View graphic(String name, int tint) {
         int resource = switch (name) {
-            case "aadhaar" -> R.drawable.ref_aadhaar;
             case "home" -> R.drawable.ref_home;
             case "search" -> R.drawable.ref_search;
             case "issued" -> R.drawable.ref_issued;
@@ -1256,7 +1264,7 @@ public final class MainActivity extends Activity {
 
     private String kind(String type) {
         return switch (type) {
-            case "Aadhaar Card" -> "aadhaar";
+            case "Aadhaar Card" -> "identity";
             case "Driving Licence", "Vehicle Registration" -> "licence";
             case "PAN Card" -> "pan";
             default -> "card";

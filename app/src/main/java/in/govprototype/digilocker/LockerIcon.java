@@ -79,15 +79,6 @@ final class LockerIcon extends View {
                 canvas.drawCircle(14, 12, 2, paint);
                 canvas.drawLine(12, 21, 16, 21, paint);
             }
-            case "aadhaar" -> {
-                canvas.drawArc(5, 8, 23, 26, 180, 180, false, paint);
-                canvas.drawArc(8, 11, 20, 23, 180, 180, false, paint);
-                canvas.drawArc(11, 14, 17, 20, 180, 180, false, paint);
-                canvas.drawLine(14, 4, 14, 6, paint);
-                canvas.drawLine(5, 6, 7, 8, paint);
-                canvas.drawLine(21, 8, 23, 6, paint);
-                canvas.drawLine(5, 22, 23, 22, paint);
-            }
             default -> {
                 canvas.drawRoundRect(3, 6, 25, 22, 3, 3, paint);
                 canvas.drawCircle(9, 12, 2, paint);
