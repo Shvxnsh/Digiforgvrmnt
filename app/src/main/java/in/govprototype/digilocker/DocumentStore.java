@@ -23,13 +23,14 @@ import java.util.List;
 import java.util.UUID;
 
 final class DocumentStore {
+    static final String AADHAAR = "Aadhaar Card";
     static final int MAX_IMAGES = 12;
     private static final long MAX_BYTES = 30L * 1024 * 1024;
     private final Context context;
     private final File root;
 
     record Page(String file, String mime) {}
-    record Entry(String id, String name, String type, long added, List<Page> pages) {}
+    record Entry(String id, String name, String type, String aadhaarLastFour, long added, List<Page> pages) {}
 
     DocumentStore(Context context) {
         this.context = context.getApplicationContext();
@@ -64,14 +65,19 @@ final class DocumentStore {
             JSONObject page = values.getJSONObject(i);
             pages.add(new Page(page.getString("file"), page.getString("mime")));
         }
-        return new Entry(id, json.getString("name"), json.getString("type"),
+        String type = json.getString("type");
+        String lastFour = json.optString("aadhaarLastFour");
+        return new Entry(id, json.getString("name"), type,
+                AADHAAR.equals(type) && lastFour.matches("[0-9]{4}") ? lastFour : "",
                 json.getLong("added"), Collections.unmodifiableList(pages));
     }
 
-    synchronized Entry save(String name, String type, List<Uri> sources, Entry replacing) throws Exception {
+    synchronized Entry save(String name, String type, String aadhaarLastFour, List<Uri> sources,
+                            Entry replacing) throws Exception {
         if (sources.isEmpty() || sources.size() > MAX_IMAGES) {
             throw new IOException("Choose one PDF or up to " + MAX_IMAGES + " photos.");
         }
+        checkLastFour(aadhaarLastFour);
         String id = replacing == null ? UUID.randomUUID().toString() : replacing.id();
         File dir = new File(root, id);
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Storage is unavailable.");
@@ -101,7 +107,8 @@ final class DocumentStore {
                 pages.add(new Page(file.getName(), mime));
             }
             long added = replacing == null ? System.currentTimeMillis() : replacing.added();
-            Entry entry = new Entry(id, name, type, added, Collections.unmodifiableList(new ArrayList<>(pages)));
+            Entry entry = new Entry(id, name, type, AADHAAR.equals(type) ? aadhaarLastFour : "",
+                    added, Collections.unmodifiableList(new ArrayList<>(pages)));
             write(entry);
             if (replacing != null) {
                 for (Page page : replacing.pages()) Files.deleteIfExists(file(replacing, page).toPath());
@@ -118,6 +125,19 @@ final class DocumentStore {
             for (File file : created) file.delete();
             if (replacing == null) dir.delete();
             throw error;
+        }
+    }
+
+    synchronized void updateAadhaarLastFour(String id, String lastFour) throws Exception {
+        checkLastFour(lastFour);
+        Entry current = read(id);
+        if (!AADHAAR.equals(current.type())) throw new IOException("Choose an Aadhaar card.");
+        write(new Entry(current.id(), current.name(), current.type(), lastFour, current.added(), current.pages()));
+    }
+
+    private static void checkLastFour(String value) throws IOException {
+        if (!value.isEmpty() && !value.matches("[0-9]{4}")) {
+            throw new IOException("Enter four digits or leave the field blank.");
         }
     }
 
@@ -144,6 +164,7 @@ final class DocumentStore {
         }
         JSONObject json = new JSONObject().put("name", entry.name()).put("type", entry.type())
                 .put("added", entry.added()).put("pages", values);
+        if (!entry.aadhaarLastFour().isEmpty()) json.put("aadhaarLastFour", entry.aadhaarLastFour());
         AtomicFile index = new AtomicFile(new File(new File(root, entry.id()), "entry.json"));
         FileOutputStream stream = index.startWrite();
         try {

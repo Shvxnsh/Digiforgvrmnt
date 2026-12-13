@@ -13,6 +13,8 @@ import android.view.View;
 final class ZoomImageView extends View {
     private final RectF box = new RectF();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Paint paper = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Path sheet = new android.graphics.Path();
     private final ScaleGestureDetector pinch;
     private final GestureDetector gestures;
     private Bitmap bitmap;
@@ -47,6 +49,10 @@ final class ZoomImageView extends View {
 
     void setBitmap(Bitmap bitmap) {
         this.bitmap = bitmap;
+        resetZoom();
+    }
+
+    void resetZoom() {
         scale = 1;
         offsetX = 0;
         offsetY = 0;
@@ -92,7 +98,16 @@ final class ZoomImageView extends View {
         float left = (getWidth() - width) / 2 + offsetX;
         float top = centerY(scale) - height / 2 + offsetY;
         box.set(left, top, left + width, top + height);
+        float radius = getResources().getDisplayMetrics().density * 5;
+        paper.setColor(0x26000000);
+        canvas.drawRoundRect(box.left, box.top + 2, box.right, box.bottom + 4, radius, radius, paper);
+        sheet.reset();
+        sheet.addRoundRect(box, radius, radius, android.graphics.Path.Direction.CW);
+        int saved = canvas.save();
+        canvas.clipPath(sheet);
+        canvas.drawColor(android.graphics.Color.WHITE);
         canvas.drawBitmap(bitmap, null, box, paint);
+        canvas.restoreToCount(saved);
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {

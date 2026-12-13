@@ -41,18 +41,18 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public final class MainActivity extends Activity {
-    static final int PURPLE = 0xff3520c6;
+    static final int PURPLE = 0xff4123d0;
     static final int VIOLET = 0xff5534f2;
     static final int INK = 0xff1c1924;
     static final int MUTED = 0xff66636e;
-    static final int SURFACE = 0xfff7f7f9;
+    static final int SURFACE = 0xfffafafa;
     static final int LAVENDER = 0xffeee9ff;
     private static final int WHITE = Color.WHITE;
     private static final int PICK = 101;
     private static final int PICK_PHOTO = 102;
     private static final int EXPORT_VCARD = 103;
     private static final String[] TYPES = {
-            "Aadhaar Card", "Driving Licence", "PAN Card", "Passport", "Voter ID",
+            DocumentStore.AADHAAR, "Driving Licence", "PAN Card", "Passport", "Voter ID",
             "Vehicle Registration", "Marksheet", "Other"
     };
 
@@ -71,6 +71,7 @@ public final class MainActivity extends Activity {
     private EditText importName;
     private DocumentStore.Entry replacing;
     private String importType = TYPES[0];
+    private String importLastFour = "";
     private DocumentStore.Entry viewing;
     private ZoomImageView viewerImage;
     private TextView pageNumber;
@@ -80,10 +81,16 @@ public final class MainActivity extends Activity {
     private int pages;
     private int renderRequest;
     private int returnScroll;
+    private int homeCardScroll;
+    private int homeBannerPage;
     private String savedSearch = "";
     private String savedIssuedSearch = "";
     private ProgressBar viewerLoading;
+    private LinearLayout pagingControls;
     private boolean saving;
+    private Typeface metropolisBold;
+    private Typeface metropolisSemibold;
+    private Typeface metropolisRegular;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -91,6 +98,9 @@ public final class MainActivity extends Activity {
         store = new DocumentStore(this);
         profilePhoto = new ProfilePhoto(this);
         portrait = profilePhoto.read();
+        metropolisBold = getResources().getFont(R.font.metropolis_bold);
+        metropolisSemibold = getResources().getFont(R.font.metropolis_semi_bold);
+        metropolisRegular = getResources().getFont(R.font.metropolis_regular);
         try { documents = store.list(); }
         catch (Exception error) { toast("Couldn’t load saved documents."); }
         if (state != null) {
@@ -99,6 +109,8 @@ public final class MainActivity extends Activity {
             ArrayList<Uri> restored = state.getParcelableArrayList("selection");
             if (restored != null) selected.addAll(restored);
             importType = state.getString("type", TYPES[0]);
+            homeCardScroll = state.getInt("homeCardScroll");
+            importLastFour = state.getString("aadhaarLastFour", "");
             savedSearch = state.getString("search", "");
             savedIssuedSearch = state.getString("issuedSearch", "");
             String id = state.getString("replacing");
@@ -113,6 +125,8 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putString("screen", screen.name());
         state.putString("type", importType);
+        state.putInt("homeCardScroll", homeCardScroll);
+        state.putString("aadhaarLastFour", importLastFour);
         state.putString("search", savedSearch);
         state.putString("issuedSearch", savedIssuedSearch);
         state.putParcelableArrayList("selection", selected);
@@ -180,21 +194,26 @@ public final class MainActivity extends Activity {
 
         LinearLayout greeting = row();
         greeting.setPadding(dp(19), dp(8), dp(19), dp(10));
-        TextView welcome = label("Welcome, " + profileName(), 25, WHITE, true);
-        welcome.setLineSpacing(dp(1), 1f);
+        TextView welcome = referenceLabel("Welcome, " + profileName(), 24, WHITE, metropolisBold);
+        welcome.setLineSpacing(dp(2), 1f);
+        welcome.setPadding(0, 0, dp(8), 0);
         greeting.addView(welcome, new LinearLayout.LayoutParams(0, -2, 1));
-        greeting.addView(avatar(49), new LinearLayout.LayoutParams(dp(49), dp(49)));
+        greeting.addView(avatar(47), new LinearLayout.LayoutParams(dp(47), dp(47)));
         greeting.getChildAt(1).setOnClickListener(v -> openProfile());
         stack.addView(greeting);
-        TextView intro = label("Access your identity cards and documents in one place.", 14, WHITE, false);
+        TextView intro = referenceLabel("Access your identity cards and documents in one place.",
+                14, WHITE, metropolisRegular);
+        intro.setLineSpacing(dp(3), 1f);
         intro.setPadding(dp(19), dp(7), dp(24), dp(11));
         stack.addView(intro);
 
         LinearLayout heading = row();
         heading.setPadding(dp(15), dp(4), dp(15), dp(13));
-        heading.addView(label("Issued Document", 18, WHITE, true), new LinearLayout.LayoutParams(0, -2, 1));
-        heading.addView(button("See All", 12, 0xffd9d0ff, PURPLE, () -> show(Screen.ISSUED)),
-                new LinearLayout.LayoutParams(dp(78), dp(38)));
+        heading.addView(referenceLabel("Issued Document", 17, WHITE, metropolisBold),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        TextView seeAll = button("See All", 12, 0xffd9d0ff, PURPLE, () -> show(Screen.ISSUED));
+        seeAll.setTypeface(metropolisRegular);
+        heading.addView(seeAll, new LinearLayout.LayoutParams(dp(77), dp(38)));
         stack.addView(heading);
 
         HorizontalScrollView carousel = new HorizontalScrollView(this);
@@ -205,9 +224,18 @@ public final class MainActivity extends Activity {
         carousel.addView(cards);
         int cardWidth = Math.min(272, Math.max(220, (int)(getResources().getDisplayMetrics().widthPixels /
                 getResources().getDisplayMetrics().density * .69)));
-        for (DocumentStore.Entry entry : documents) {
+        List<DocumentStore.Entry> homeDocuments = new ArrayList<>(documents);
+        homeDocuments.sort(java.util.Comparator.comparingInt(entry -> switch (entry.type()) {
+            case DocumentStore.AADHAAR -> 0;
+            case "Driving Licence" -> 1;
+            case "PAN Card" -> 2;
+            default -> 3;
+        }));
+        for (DocumentStore.Entry entry : homeDocuments) {
             String format = entry.pages().get(0).mime().equals("application/pdf") ? "PDF document" : "Photo document";
-            addCard(cards, entry.name(), format, issuer(entry.type()), kind(entry.type()),
+            String subtitle = isAadhaar(entry) ? maskedAadhaar(entry) : format;
+            String icon = kind(entry.type());
+            addCard(cards, displayTitle(entry), subtitle, issuer(entry.type()), icon,
                     cardWidth, () -> open(entry));
         }
         if (documents.isEmpty()) {
@@ -215,7 +243,52 @@ public final class MainActivity extends Activity {
                     cardWidth, () -> show(Screen.ISSUED));
         }
         stack.addView(carousel);
+        int previousCardScroll = homeCardScroll;
+        carousel.setOnScrollChangeListener((v, x, y, oldX, oldY) -> homeCardScroll = x);
+        if (previousCardScroll != 0) carousel.post(() -> carousel.scrollTo(previousCardScroll, 0));
 
+        homeBanners(body);
+
+        section(body, "DigiLocker Utility");
+        utilityRow(body, new String[]{"Authenticator", "Drive", "Verifiable Credential"},
+                new String[]{"lock", "folder", "credential_art"});
+        utilityRow(body, new String[]{"Govt. Employee", "Nominee", "My Consent"}, new String[]{"emblem", "nominee", "consent"});
+        utilityRow(body, new String[]{"My Activity", "Scan QR", "UMANG"}, new String[]{"activity", "qr", "phone"});
+        utilityRow(body, new String[]{"ABHA"}, new String[]{"abha"});
+        section(body, "Document you might need");
+        LinearLayout suggestions = row();
+        suggestions.setGravity(Gravity.TOP);
+        suggestions.setClipChildren(false);
+        String[] titles = {"Employees Provident Fund", "Ministry of Road Transport", "Food and Public Distribution"};
+        String[] icons = {"fund_art", "licence", "card"};
+        for (int i = 0; i < titles.length; i++) {
+            LinearLayout suggestion = column();
+            suggestion.setGravity(Gravity.CENTER_HORIZONTAL);
+            FrameLayout art = new FrameLayout(this);
+            art.setBackground(shape(WHITE, 40));
+            art.setElevation(dp(3));
+            art.addView(graphic(icons[i], i == 2 ? 0xff318540 : VIOLET),
+                    new FrameLayout.LayoutParams(dp(43), dp(43), Gravity.CENTER));
+            suggestion.addView(art, new LinearLayout.LayoutParams(dp(66), dp(66)));
+            TextView name = referenceLabel(titles[i], 12, INK, metropolisRegular);
+            name.setGravity(Gravity.CENTER);
+            name.setPadding(dp(4), dp(13), dp(4), dp(4));
+            suggestion.addView(name);
+            suggestion.setOnClickListener(v -> show(Screen.SEARCH));
+            suggestions.addView(suggestion, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        addInset(body, suggestions, 12, 5, 18);
+
+        LinearLayout floating = brand(false);
+        floating.setBackgroundColor(PURPLE);
+        floating.setElevation(dp(2));
+        floating.setVisibility(View.GONE);
+        frame.addView(floating, new FrameLayout.LayoutParams(-1, dp(49)));
+        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) ->
+                floating.setVisibility(y >= dp(49) ? View.VISIBLE : View.GONE));
+    }
+
+    private void homeBanners(LinearLayout body) {
         LinearLayout banner = row();
         banner.setBackground(shape(LAVENDER, 9));
         banner.setPadding(dp(14), dp(13), dp(14), dp(13));
@@ -235,69 +308,91 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(dp(panelWidth), dp(135));
         bannerParams.rightMargin = dp(12);
         bannerRow.addView(banner, bannerParams);
-        LinearLayout access = column();
+        LinearLayout access = row();
         access.setBackground(outline(WHITE, 10));
         access.setPadding(dp(14), dp(13), dp(12), dp(12));
-        access.addView(label("Access UMANG in DigiLocker", 16, 0xff244b85, true));
-        access.addView(label("Your one-stop destination for all Government services.", 13, INK, false));
+        LinearLayout accessCopy = column();
+        accessCopy.addView(referenceLabel("Access UMANG in DigiLocker", 15, 0xff244b85, metropolisBold));
+        TextView accessDetails = label("Your one-stop destination for all Government services.", 13, INK, false);
+        accessDetails.setPadding(0, dp(5), 0, 0);
+        accessCopy.addView(accessDetails);
         LinearLayout.LayoutParams accessButton = new LinearLayout.LayoutParams(-2, dp(36));
         accessButton.topMargin = dp(10);
-        access.addView(button("Access UMANG", 13, 0xffed791e, WHITE, this::serviceUnavailable), accessButton);
+        accessCopy.addView(button("Access UMANG", 13, 0xffed791e, WHITE, this::serviceUnavailable), accessButton);
+        access.addView(accessCopy, new LinearLayout.LayoutParams(0, -2, 1));
+        access.addView(graphic("phone_art", VIOLET), new LinearLayout.LayoutParams(dp(63), dp(95)));
         bannerRow.addView(access, new LinearLayout.LayoutParams(dp(panelWidth), dp(135)));
-        addInset(body, banners, 15, 17, 12);
-
-        TextView utility = label("DigiLocker Utility", 18, INK, true);
-        addInset(body, utility, 15, 15, 9);
-        utilityRow(body, new String[]{"Authenticator", "Drive", "Verifiable Credential"}, new String[]{"lock", "folder", "card"});
-        utilityRow(body, new String[]{"Govt. Employee", "Nominee", "My Consent"}, new String[]{"emblem", "nominee", "consent"});
-        utilityRow(body, new String[]{"My Activity", "Scan QR", "UMANG"}, new String[]{"activity", "qr", "phone"});
-        utilityRow(body, new String[]{"ABHA"}, new String[]{"abha"});
-        section(body, "Document you might need");
-        LinearLayout suggestions = row();
-        for (String suggestion : new String[]{"Employees Provident Fund", "Ministry of Road Transport", "Food and Public Distribution"}) {
-            TextView link = button(suggestion, 12, WHITE, INK, () -> show(Screen.SEARCH));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(72), 1);
-            params.setMargins(dp(4), 0, dp(4), 0);
-            suggestions.addView(link, params);
+        addInset(body, banners, 15, 20, 0);
+        LinearLayout indicators = row();
+        indicators.setGravity(Gravity.CENTER);
+        for (int i = 0; i < 2; i++) {
+            final int target = i;
+            FrameLayout touchArea = new FrameLayout(this);
+            touchArea.addView(new View(this), new FrameLayout.LayoutParams(dp(6), dp(6), Gravity.CENTER));
+            touchArea.setContentDescription(i == 0 ? "Credentials Wallet banner" : "UMANG banner");
+            touchArea.setOnClickListener(v -> banners.smoothScrollTo(target * bannerRow.getWidth(), 0));
+            indicators.addView(touchArea, new LinearLayout.LayoutParams(dp(36), dp(40)));
         }
-        addInset(body, suggestions, 12, 0, 12);
-        section(body, "New in DigiLocker");
-
-        LinearLayout floating = brand(false);
-        floating.setBackgroundColor(PURPLE);
-        floating.setElevation(dp(2));
-        floating.setVisibility(View.GONE);
-        frame.addView(floating, new FrameLayout.LayoutParams(-1, dp(49)));
-        scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
-            boolean collapsed = y >= dp(49);
-            floating.setVisibility(collapsed ? View.VISIBLE : View.GONE);
+        body.addView(indicators);
+        int initialPage = homeBannerPage;
+        Runnable updateIndicators = () -> {
+            int range = bannerRow.getWidth() - banners.getWidth();
+            homeBannerPage = range > 0 && banners.getScrollX() >= range / 2 ? 1 : 0;
+            for (int i = 0; i < indicators.getChildCount(); i++) {
+                FrameLayout touchArea = (FrameLayout) indicators.getChildAt(i);
+                touchArea.setSelected(i == homeBannerPage);
+                touchArea.getChildAt(0).setBackground(shape(i == homeBannerPage ? VIOLET : 0xffd9d1ea, 5));
+            }
+        };
+        banners.setOnScrollChangeListener((v, x, y, oldX, oldY) -> updateIndicators.run());
+        banners.post(() -> {
+            banners.scrollTo(initialPage * bannerRow.getWidth(), 0);
+            updateIndicators.run();
         });
     }
 
     private void addCard(LinearLayout cards, String title, String subtitle, String footer,
                          String icon, int width, Runnable action) {
-        LinearLayout card = column();
-        card.setBackground(touch(WHITE, 13));
+        FrameLayout card = new FrameLayout(this);
+        card.setBackground(touch(WHITE, 9));
         card.setElevation(dp(2));
-        card.setPadding(dp(12), dp(16), dp(12), dp(14));
+        card.setClipToOutline(true);
+        card.setMinimumHeight(dp(164));
+        int accent = VIOLET;
+        if (!icon.equals("issued")) {
+            View watermark = graphic(icon, accent);
+            watermark.setAlpha(.10f);
+            watermark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            FrameLayout.LayoutParams faded = new FrameLayout.LayoutParams(dp(98), dp(82),
+                    Gravity.BOTTOM | Gravity.END);
+            faded.rightMargin = dp(4);
+            faded.bottomMargin = dp(4);
+            card.addView(watermark, faded);
+        }
+        LinearLayout body = column();
+        body.setPadding(dp(16), dp(15), dp(14), dp(17));
+        card.addView(body, new FrameLayout.LayoutParams(-1, -2));
         LinearLayout top = row();
-        View mark = graphic(icon, icon.equals("identity") ? 0xffc75a24 : VIOLET);
-        top.addView(mark, new LinearLayout.LayoutParams(dp(56), dp(62)));
+        View mark = graphic(icon, accent);
+        top.addView(mark, new LinearLayout.LayoutParams(dp(66), dp(63)));
         LinearLayout copy = column();
-        TextView name = label(title, 17, INK, true);
+        copy.setPadding(dp(12), 0, 0, 0);
+        TextView name = referenceLabel(title, 16, INK, metropolisSemibold);
         name.setMaxLines(2);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         copy.addView(name);
-        TextView detail = label(subtitle, 13, MUTED, false);
-        detail.setPadding(0, dp(7), 0, 0);
+        TextView detail = referenceLabel(subtitle, 13, MUTED, metropolisRegular);
+        detail.setPadding(0, dp(10), 0, 0);
         copy.addView(detail);
         top.addView(copy, new LinearLayout.LayoutParams(0, -2, 1));
-        card.addView(top);
-        card.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        TextView bottom = label(footer, 13, MUTED, false);
+        body.addView(top);
+        TextView bottom = referenceLabel(footer, 12, MUTED, metropolisRegular);
         bottom.setGravity(Gravity.CENTER);
-        card.addView(bottom);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(width), dp(157));
-        params.rightMargin = dp(15);
+        LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(-1, -2);
+        footerParams.topMargin = dp(24);
+        body.addView(bottom, footerParams);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(width), -2);
+        params.rightMargin = dp(19);
         cards.addView(card, params);
         card.setOnClickListener(v -> action.run());
     }
@@ -305,10 +400,9 @@ public final class MainActivity extends Activity {
     private void issued() {
         root.addView(toolbar("Issued Documents", false, false, null));
         LinearLayout body = primaryScroll();
-        EditText filter = field("Search Issued Documents");
-        filter.setSingleLine(true);
-        addInset(body, filter, 17, 15, 10);
-        addInset(body, button("+ Add document", 15, VIOLET, WHITE, () -> beginImport(null)), 17, 0, 10, 45);
+        EditText filter = searchBox("Search Issued Documents");
+        addInset(body, filter, 17, 15, 10, 46);
+        addInset(body, button("+ Add document", 14, VIOLET, WHITE, () -> beginImport(null)), 17, 0, 11, 43);
         results = column();
         body.addView(results);
         filter.setText(savedIssuedSearch);
@@ -320,39 +414,58 @@ public final class MainActivity extends Activity {
     }
 
     private void search() {
-        LinearLayout body = primaryScroll();
+        FrameLayout frame = new FrameLayout(this);
+        root.addView(frame, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout body = scrollBody(frame);
+        ScrollView searchScroll = scroll;
         FrameLayout header = new FrameLayout(this);
-        header.addView(new HeroBackground(this), new FrameLayout.LayoutParams(-1, dp(220)));
+        header.addView(new HeroBackground(this), new FrameLayout.LayoutParams(-1, -1));
+        View heroArt = new LockerIcon(this, "card", WHITE);
+        heroArt.setAlpha(.16f);
+        FrameLayout.LayoutParams art = new FrameLayout.LayoutParams(dp(150), dp(118), Gravity.TOP | Gravity.END);
+        art.topMargin = dp(48);
+        header.addView(heroArt, art);
         LinearLayout content = column();
         header.addView(content, new FrameLayout.LayoutParams(-1, -2));
         content.addView(brand(false), new LinearLayout.LayoutParams(-1, dp(51)));
-        addInset(content, label("Find your documents\nin DigiLocker", 27, WHITE, true), 20, 14, 18);
-        EditText field = field("Search for documents");
-        field.setSingleLine();
-        field.setPadding(dp(23), 0, dp(20), 0);
-        field.setBackground(shape(WHITE, 28));
-        field.setElevation(dp(6));
-        addInset(content, field, 19, 3, 14, 53);
+        TextView title = referenceLabel("Find your documents in DigiLocker", 26, WHITE, metropolisBold);
+        title.setLineSpacing(dp(5), 1f);
+        addInset(content, title, 20, 22, 20);
+        View searchSlot = new View(this);
+        addInset(content, searchSlot, 19, 3, 10, 51);
         body.addView(header);
+
+        EditText field = searchBox("Search for documents");
+        field.setTextSize(17);
+        field.setElevation(dp(5));
+        FrameLayout.LayoutParams filterParams = new FrameLayout.LayoutParams(-1, dp(51), Gravity.TOP);
+        filterParams.setMargins(dp(19), 0, dp(19), 0);
+        frame.addView(field, filterParams);
+        Runnable positionFilter = () -> field.setTranslationY(
+                Math.max(dp(5), header.getTop() + searchSlot.getTop() - searchScroll.getScrollY()));
+        searchSlot.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> positionFilter.run());
+        searchScroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> positionFilter.run());
+
         LinearLayout browse = column();
         body.addView(browse);
         HorizontalScrollView tags = horizontal();
         LinearLayout tagsRow = row();
         tags.addView(tagsRow);
-        for (String type : new String[]{"PAN Card", "UAN Card", "Aadhaar Card", "Driving Licence"}) {
-            TextView chip = button(type, 13, SURFACE, INK, () -> field.setText(type));
+        for (String type : new String[]{"PAN Verification Record", "UAN Card", "Aadhaar Card", "Driving Licence"}) {
+            TextView chip = button(type, 12, SURFACE, MUTED, () -> field.setText(type));
+            chip.setTypeface(metropolisRegular);
             chip.setBackground(outline(SURFACE, 24));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(39));
-            params.rightMargin = dp(7);
+            params.rightMargin = dp(9);
             tagsRow.addView(chip, params);
         }
-        addInset(browse, tags, 12, 6, 8);
+        addInset(browse, tags, 12, 14, 8);
         section(browse, "Most Popular Documents");
-        browseCards(browse, field, new String[]{"PAN Card", "UAN Card", "Aadhaar Card"});
+        browseCards(browse, field, new String[]{"PAN Card", "UAN Card", "Aadhaar Card"}, true);
         section(browse, "New Added Documents");
-        browseCards(browse, field, new String[]{"Degree / Diploma Marksheet", "Vehicle Registration"});
+        browseCards(browse, field, new String[]{"Degree / Diploma Marksheet", "Vehicle Registration"}, false);
         section(browse, "States");
-        browseCards(browse, field, new String[]{"Andaman and Nicobar", "Arunachal Pradesh", "Assam", "Bihar"});
+        stateLinks(browse, field);
         results = column();
         body.addView(results);
         results.setVisibility(View.GONE);
@@ -384,7 +497,7 @@ public final class MainActivity extends Activity {
         String match = normalizeSearch(query);
         int hits = 0;
         for (DocumentStore.Entry entry : documents) {
-            if (!normalizeSearch(entry.name() + " " + entry.type()).contains(match)) continue;
+            if (!normalizeSearch(displayTitle(entry) + " " + entry.name() + " " + entry.type()).contains(match)) continue;
             documentRow(entry);
             hits++;
         }
@@ -404,7 +517,8 @@ public final class MainActivity extends Activity {
     }
 
     private static String normalizeSearch(String value) {
-        return value.trim().toLowerCase(Locale.ROOT).replace("aadhar", "aadhaar").replace("license", "licence");
+        return value.trim().toLowerCase(Locale.ROOT).replace("aadhar", "aadhaar").replace("license", "licence")
+                .replace("pan verification record", "pan card").replace("degree / diploma marksheet", "marksheet");
     }
 
     private void documentRow(DocumentStore.Entry entry) {
@@ -412,15 +526,17 @@ public final class MainActivity extends Activity {
         card.setBackground(touch(WHITE, 9));
         card.setPadding(dp(12), dp(7), dp(4), dp(7));
         String icon = kind(entry.type());
-        card.addView(graphic(icon, icon.equals("identity") ? 0xffc75a24 : VIOLET),
+        card.addView(graphic(icon, VIOLET),
                 new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout text = column();
         text.setPadding(dp(9), dp(4), 0, dp(4));
-        text.addView(label(entry.name(), 16, INK, true));
-        text.addView(label(issuer(entry.type()), 13, MUTED, false));
+        text.addView(referenceLabel(displayTitle(entry), 15, INK, metropolisSemibold));
+        TextView issuerName = label(issuer(entry.type()), 13, MUTED, false);
+        issuerName.setPadding(0, dp(4), 0, 0);
+        text.addView(issuerName);
         card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         TextView more = button("⋮", 24, WHITE, INK, null);
-        more.setContentDescription("Options for " + entry.name());
+        more.setContentDescription("Options for " + displayTitle(entry));
         more.setOnClickListener(v -> actions(v, entry));
         card.addView(more, new LinearLayout.LayoutParams(dp(48), dp(48)));
         card.setOnClickListener(v -> open(entry));
@@ -430,6 +546,7 @@ public final class MainActivity extends Activity {
     private void actions(View anchor, DocumentStore.Entry entry) {
         PopupMenu popup = new PopupMenu(this, anchor);
         for (String action : new String[]{"View", "Share", "Details", "Replace", "Remove"}) popup.getMenu().add(action);
+        if (screen == Screen.ISSUED && isAadhaar(entry)) popup.getMenu().add("Edit Aadhaar number");
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getTitle().toString()) {
                 case "View" -> open(entry);
@@ -439,6 +556,7 @@ public final class MainActivity extends Activity {
                         .setPositiveButton("Close", null).show();
                 case "Replace" -> beginImport(entry);
                 case "Remove" -> confirmRemove(entry);
+                case "Edit Aadhaar number" -> editAadhaarNumber(entry);
             }
             return true;
         });
@@ -449,8 +567,83 @@ public final class MainActivity extends Activity {
         selected.clear();
         replacing = entry;
         importType = entry == null ? TYPES[0] : entry.type();
+        importLastFour = entry == null ? "" : entry.aadhaarLastFour();
         show(Screen.IMPORT);
         if (entry != null) importName.setText(entry.name());
+    }
+
+    private void editAadhaarNumber(DocumentStore.Entry entry) {
+        if (saving) return;
+        LinearLayout body = column();
+        addInset(body, label("Enter the last four digits printed on the card.", 14, MUTED, false), 22, 8, 10);
+        EditText digits = aadhaarField(entry.aadhaarLastFour());
+        addInset(body, digits, 22, 0, 12);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Edit Aadhaar number").setView(body)
+                .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String value = digits.getText().toString();
+            if (!value.isEmpty() && !value.matches("[0-9]{4}")) {
+                digits.setError("Enter four digits or leave blank to remove the number.");
+                return;
+            }
+            int position = scroll == null ? 0 : scroll.getScrollY();
+            dialog.dismiss();
+            saving = true;
+            worker.execute(() -> {
+                try {
+                    store.updateAadhaarLastFour(entry.id(), value);
+                    List<DocumentStore.Entry> updated = store.list();
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        saving = false;
+                        documents = updated;
+                        if (screen == Screen.ISSUED) {
+                            show(Screen.ISSUED);
+                            ScrollView list = scroll;
+                            list.post(() -> list.scrollTo(0, position));
+                        }
+                        toast(value.isEmpty() ? "Number removed" : "Number updated");
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        saving = false;
+                        toast("Couldn’t update the Aadhaar number.");
+                    });
+                }
+            });
+        }));
+        dialog.show();
+    }
+
+    private EditText aadhaarField(String value) {
+        EditText digits = field("Last four digits");
+        digits.setSingleLine(true);
+        digits.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        digits.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789"));
+        digits.setFilters(new android.text.InputFilter[]{(source, start, end, dest, from, to) ->
+                dest.length() - (to - from) + (end - start) > 4 ? dest.subSequence(from, to) : null});
+        digits.setText(value);
+        return digits;
+    }
+
+    private static boolean isAadhaar(DocumentStore.Entry entry) {
+        return DocumentStore.AADHAAR.equals(entry.type());
+    }
+
+    private static String displayTitle(DocumentStore.Entry entry) {
+        if (isAadhaar(entry) && entry.name().equalsIgnoreCase("Aadhar Card")) return DocumentStore.AADHAAR;
+        if (entry.type().equals("PAN Card") && entry.name().equalsIgnoreCase("PAN Card")) {
+            return "PAN Verification Record";
+        }
+        if (entry.type().equals("Driving Licence") && entry.name().equalsIgnoreCase("Driving Licence")) {
+            return "Driving License";
+        }
+        return entry.name();
+    }
+
+    private static String maskedAadhaar(DocumentStore.Entry entry) {
+        return "xxxxxxxx" + (entry.aadhaarLastFour().isEmpty() ? "xxxx" : entry.aadhaarLastFour());
     }
 
     private void importScreen(String name) {
@@ -461,8 +654,10 @@ public final class MainActivity extends Activity {
         addInset(body, label("Document type", 15, INK, true), 18, 15, 6);
         TextView type = button(importType + "  ▾", 15, WHITE, PURPLE, null);
         type.setOnClickListener(v -> new AlertDialog.Builder(this).setTitle("Document type").setItems(TYPES, (dialog, i) -> {
+            String inputName = importName.getText().toString();
             importType = TYPES[i];
-            type.setText(importType + "  ▾");
+            show(Screen.IMPORT);
+            importName.setText(inputName);
         }).show());
         type.setEnabled(!saving);
         addInset(body, type, 18, 0, 15, 47);
@@ -473,6 +668,13 @@ public final class MainActivity extends Activity {
         importName.setText(name);
         importName.setEnabled(!saving);
         addInset(body, importName, 18, 0, 13);
+        if (DocumentStore.AADHAAR.equals(importType)) {
+            addInset(body, label("Aadhaar number (optional)", 15, INK, true), 18, 0, 6);
+            EditText digits = aadhaarField(importLastFour);
+            digits.setEnabled(!saving);
+            addInset(body, digits, 18, 0, 13);
+            watchSearch(digits, () -> importLastFour = digits.getText().toString());
+        }
         addInset(body, button(selected.isEmpty() ? "Choose PDF or photos" : "Choose different files",
                 15, LAVENDER, PURPLE, this::pick), 18, 0, 12, 47);
         if (!selected.isEmpty()) {
@@ -598,6 +800,11 @@ public final class MainActivity extends Activity {
 
     private void save() {
         if (saving || selected.isEmpty()) return;
+        String lastFour = DocumentStore.AADHAAR.equals(importType) ? importLastFour : "";
+        if (!lastFour.isEmpty() && !lastFour.matches("[0-9]{4}")) {
+            toast("Enter all four digits or leave the field blank.");
+            return;
+        }
         saving = true;
         String name = importName.getText().toString().trim();
         String type = importType;
@@ -609,7 +816,7 @@ public final class MainActivity extends Activity {
         toast("Saving document…");
         worker.execute(() -> {
             try {
-                store.save(finalName, type, sources, old);
+                store.save(finalName, type, lastFour, sources, old);
                 List<DocumentStore.Entry> updated = store.list();
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
@@ -655,10 +862,10 @@ public final class MainActivity extends Activity {
     }
 
     private void viewer() {
-        root.addView(toolbar(viewing.name(), true, true, this::returnToMain));
+        root.addView(documentToolbar());
         FrameLayout area = new FrameLayout(this);
-        area.setBackgroundColor(0xffeae9ef);
-        area.setPadding(dp(8), dp(10), dp(8), dp(10));
+        area.setBackgroundColor(0xffeeedf4);
+        area.setPadding(dp(9), dp(9), dp(9), dp(7));
         viewerImage = new ZoomImageView(this);
         viewerImage.setContentDescription("Document preview");
         area.addView(viewerImage, new FrameLayout.LayoutParams(-1, -1));
@@ -676,9 +883,160 @@ public final class MainActivity extends Activity {
         pageNumber.setGravity(Gravity.CENTER);
         controls.addView(pageNumber, new LinearLayout.LayoutParams(0, dp(49), 1));
         controls.addView(nextPage, new LinearLayout.LayoutParams(dp(48), dp(49)));
-        controls.addView(button("Share", 14, WHITE, PURPLE, () -> share(viewing)), new LinearLayout.LayoutParams(dp(68), dp(49)));
+        controls.setVisibility(View.GONE);
         root.addView(controls);
+        pagingControls = controls;
+        LinearLayout actions = row();
+        actions.setBackgroundColor(WHITE);
+        viewerAction(actions, "home", "Document details", this::documentDetails);
+        viewerAction(actions, "share", "Share document", () -> share(viewing));
+        viewerAction(actions, "pages", "Fit document to screen", () -> viewerImage.resetZoom());
+        root.addView(actions, new LinearLayout.LayoutParams(-1, dp(53)));
         setPage(0);
+    }
+
+    private LinearLayout documentToolbar() {
+        LinearLayout bar = row();
+        bar.setBackgroundColor(WHITE);
+        TextView back = button("←", 23, WHITE, INK, this::returnToMain);
+        back.setContentDescription("Back");
+        bar.addView(back, new LinearLayout.LayoutParams(dp(52), dp(51)));
+        TextView title = referenceLabel(displayTitle(viewing), 16, INK, metropolisSemibold);
+        title.setMaxLines(1);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+
+        FrameLayout target = new FrameLayout(this);
+        target.addView(ringedAvatar(37), new FrameLayout.LayoutParams(dp(37), dp(37), Gravity.CENTER));
+        target.setBackground(touch(WHITE, 24));
+        target.setContentDescription("Open profile card");
+        target.setOnClickListener(v -> openDocumentProfile());
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(51), dp(51));
+        params.rightMargin = dp(10);
+        bar.addView(target, params);
+        bar.setElevation(dp(2));
+        return bar;
+    }
+
+    private void viewerAction(LinearLayout row, String icon, String description, Runnable action) {
+        FrameLayout target = new FrameLayout(this);
+        target.addView(graphic(icon, INK), new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+        target.setContentDescription(description);
+        target.setBackground(touch(WHITE, 6));
+        target.setOnClickListener(v -> action.run());
+        row.addView(target, new LinearLayout.LayoutParams(0, -1, 1));
+    }
+
+    private void documentDetails() {
+        String number = isAadhaar(viewing) && !viewing.aadhaarLastFour().isEmpty()
+                ? "\nNumber: " + maskedAadhaar(viewing) : "";
+        new AlertDialog.Builder(this).setTitle(displayTitle(viewing))
+                .setMessage("Source: Imported file" + number)
+                .setPositiveButton("Close", null).show();
+    }
+
+    private void openDocumentProfile() {
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        ScrollView scrollable = new ScrollView(this);
+        scrollable.setVerticalScrollBarEnabled(false);
+        FrameLayout layers = new FrameLayout(this);
+        scrollable.addView(layers, new ScrollView.LayoutParams(-1, -2));
+
+        LinearLayout card = column();
+        card.setBackground(shape(WHITE, 10));
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(-1, -2);
+        cardParams.bottomMargin = dp(16);
+        layers.addView(card, cardParams);
+        card.addView(new View(this), new LinearLayout.LayoutParams(-1, dp(70)));
+        LinearLayout profile = column();
+        profile.setGravity(Gravity.CENTER_HORIZONTAL);
+        profile.setBackground(shape(0xffdbf6ff, 10));
+        profile.setPadding(dp(22), dp(82), dp(22), dp(34));
+        TextView name = referenceLabel(profileName(), 24, 0xff080b0d, metropolisBold);
+        name.setGravity(Gravity.CENTER);
+        name.setLineSpacing(dp(4), 1f);
+        profile.addView(name, new LinearLayout.LayoutParams(-1, -2));
+        android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        String dob = prefs.getString("DOB", "").trim();
+        String gender = prefs.getString("Gender", "").trim();
+        if (!dob.isEmpty() || !gender.isEmpty()) {
+            String details = (dob.isEmpty() ? "" : "DOB : " + dob)
+                    + (!dob.isEmpty() && !gender.isEmpty() ? " | " : "")
+                    + (gender.isEmpty() ? "" : "Gender : " + gender);
+            TextView line = label(details, 16, 0xff080b0d, false);
+            line.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(-1, -2);
+            lineParams.topMargin = dp(14);
+            profile.addView(line, lineParams);
+        }
+        card.addView(profile, new LinearLayout.LayoutParams(-1, -2));
+
+        FrameLayout.LayoutParams brandParams = new FrameLayout.LayoutParams(dp(98), dp(41),
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        layers.addView(poweredByBadge(), brandParams);
+
+        FrameLayout halo = new FrameLayout(this);
+        halo.setBackground(shape(0xffdbf6ff, 120));
+        halo.setPadding(dp(4), dp(4), dp(4), dp(4));
+        halo.addView(ringedAvatar(112), new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams photo = new FrameLayout.LayoutParams(dp(116), dp(116),
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        photo.topMargin = dp(20);
+        layers.addView(halo, photo);
+        FrameLayout closeTarget = new FrameLayout(this);
+        TextView close = label("×", 16, WHITE, true);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(shape(0xffababab, 20));
+        closeTarget.addView(close, new FrameLayout.LayoutParams(dp(21), dp(21), Gravity.CENTER));
+        closeTarget.setContentDescription("Close profile card");
+        closeTarget.setOnClickListener(v -> dialog.dismiss());
+        FrameLayout.LayoutParams closeParams = new FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP | Gravity.END);
+        closeParams.rightMargin = dp(2);
+        closeParams.topMargin = dp(1);
+        layers.addView(closeTarget, closeParams);
+
+        dialog.setContentView(scrollable);
+        dialog.setCanceledOnTouchOutside(true);
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.setDimAmount(.55f);
+            int width = Math.min(dp(420), root.getWidth() - dp(38));
+            window.setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private View poweredByBadge() {
+        FrameLayout badge = new FrameLayout(this);
+        badge.setContentDescription("Powered by DigiLocker");
+        int purple = 0xff683ffd;
+        LinearLayout wordmark = column();
+        wordmark.setGravity(Gravity.CENTER_VERTICAL);
+        wordmark.setPadding(dp(14), 0, dp(4), 0);
+        wordmark.setBackground(shape(purple, 4));
+        TextView credit = label("Powered by", 6, WHITE, false);
+        credit.setTypeface(Typeface.DEFAULT, Typeface.ITALIC);
+        credit.setIncludeFontPadding(false);
+        wordmark.addView(credit);
+        TextView brand = label("DigiLocker", 11, WHITE, true);
+        brand.setIncludeFontPadding(false);
+        brand.setSingleLine(true);
+        wordmark.addView(brand);
+        FrameLayout.LayoutParams text = new FrameLayout.LayoutParams(-1, dp(28), Gravity.CENTER_VERTICAL);
+        text.leftMargin = dp(27);
+        badge.addView(wordmark, text);
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.brand_mark_white);
+        logo.setImageTintList(ColorStateList.valueOf(purple));
+        logo.setPadding(dp(8), dp(8), dp(8), dp(8));
+        GradientDrawable ring = shape(WHITE, 25);
+        ring.setStroke(dp(3), purple);
+        logo.setBackground(ring);
+        badge.addView(logo, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.START | Gravity.CENTER_VERTICAL));
+        return badge;
     }
 
     private void setPage(int index) {
@@ -712,6 +1070,7 @@ public final class MainActivity extends Activity {
                     viewerLoading.setVisibility(View.GONE);
                     viewerImage.setBitmap(bitmap);
                     pageNumber.setText((index + 1) + " / " + count);
+                    pagingControls.setVisibility(count > 1 ? View.VISIBLE : View.GONE);
                     previousPage.setEnabled(index > 0);
                     nextPage.setEnabled(index + 1 < count);
                     previousPage.setAlpha(index > 0 ? 1 : .35f);
@@ -784,18 +1143,22 @@ public final class MainActivity extends Activity {
 
     private void bottomNavigation() {
         LinearLayout nav = row();
-        nav.setPadding(dp(3), 0, dp(3), 0);
         nav.setBackgroundColor(WHITE);
         nav.setElevation(dp(4));
         tab(nav, "Home", "home", Screen.HOME);
         tab(nav, "Search", "search", Screen.SEARCH);
         tab(nav, "Issued", "issued", Screen.ISSUED);
         tab(nav, "Menu", "profile", Screen.MENU);
-        TextView umang = button("UMANG", 12, 0xffef7417, WHITE, this::serviceUnavailable);
+        TextView umang = button("UMANG", 13, 0xfff58322, WHITE, this::serviceUnavailable);
         umang.setSingleLine(true);
-        umang.setPadding(dp(5), 0, dp(5), 0);
-        LinearLayout.LayoutParams badge = new LinearLayout.LayoutParams(dp(64), dp(39));
-        badge.leftMargin = dp(2);
+        umang.setTypeface(metropolisBold);
+        umang.setPadding(dp(4), 0, dp(3), 0);
+        GradientDrawable orange = shape(0xfff58322, 0);
+        float corner = dp(12);
+        orange.setCornerRadii(new float[]{corner, corner, 0, 0, 0, 0, corner, corner});
+        umang.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33ffffff), orange, null));
+        LinearLayout.LayoutParams badge = new LinearLayout.LayoutParams(dp(69), dp(45));
+        badge.leftMargin = dp(3);
         nav.addView(umang, badge);
         root.addView(nav, new LinearLayout.LayoutParams(-1, dp(55)));
     }
@@ -805,8 +1168,9 @@ public final class MainActivity extends Activity {
         LinearLayout item = column();
         item.setGravity(Gravity.CENTER);
         item.setBackground(touch(WHITE, 6));
-        item.addView(graphic(icon, tint), new LinearLayout.LayoutParams(dp(24), dp(24)));
-        TextView caption = label(title, 10, tint, true);
+        item.addView(graphic(icon, tint), new LinearLayout.LayoutParams(dp(25), dp(25)));
+        TextView caption = referenceLabel(title, 10, tint, metropolisSemibold);
+        caption.setPadding(0, dp(4), 0, 0);
         caption.setGravity(Gravity.CENTER);
         item.addView(caption);
         item.setContentDescription(title);
@@ -821,13 +1185,13 @@ public final class MainActivity extends Activity {
         account.setPadding(dp(9), dp(7), dp(11), dp(7));
         account.setBackground(outline(WHITE, 12));
         account.addView(avatar(53, 8), new LinearLayout.LayoutParams(dp(53), dp(61)));
-        TextView name = label(profileName(), 17, INK, true);
+        TextView name = referenceLabel(profileName(), 16, INK, metropolisBold);
         name.setPadding(dp(11), 0, 0, 0);
         account.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
         account.addView(label("›", 23, MUTED, false));
         account.setContentDescription("My Profile");
         account.setOnClickListener(v -> openProfile());
-        addInset(body, account, 16, 23, 15, 76);
+        addInset(body, account, 16, 22, 15, 75);
         menuGroup(body, new String[]{"Drive", "My Account", "Nominee", "Settings"},
                 new String[]{"folder", "profile", "nominee", "settings"},
                 new Runnable[]{this::driveInfo, this::openProfile, this::serviceUnavailable, () -> show(Screen.SETTINGS)});
@@ -837,9 +1201,9 @@ public final class MainActivity extends Activity {
                 new Runnable[]{this::serviceUnavailable, this::about});
         menuGroup(body, new String[]{"Switch Account", "Logout"}, new String[]{"switch", "logout"},
                 new Runnable[]{this::serviceUnavailable, this::serviceUnavailable});
-        TextView version = label("APP VERSION : 0.2.0", 13, INK, false);
+        TextView version = label("APP VERSION : " + appVersion(), 13, INK, false);
         version.setGravity(Gravity.CENTER);
-        addInset(body, version, 16, 0, 10);
+        addInset(root, version, 16, 3, 7);
     }
 
     private void menuGroup(LinearLayout body, String[] titles, String[] icons, Runnable[] actions) {
@@ -851,7 +1215,7 @@ public final class MainActivity extends Activity {
             LinearLayout item = row();
             int tint = titles[i].equals("Logout") ? 0xffd51e24 : PURPLE;
             item.addView(graphic(icons[i], tint), new LinearLayout.LayoutParams(dp(23), dp(23)));
-            TextView title = label(titles[i], 16, titles[i].equals("Logout") ? tint : INK, false);
+            TextView title = referenceLabel(titles[i], 16, titles[i].equals("Logout") ? tint : INK, metropolisRegular);
             title.setPadding(dp(16), 0, 0, 0);
             item.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
             Runnable action = actions[i];
@@ -870,7 +1234,7 @@ public final class MainActivity extends Activity {
     private void profile() {
         FrameLayout navigation = new FrameLayout(this);
         navigation.setBackgroundColor(PURPLE);
-        TextView title = label("My Profile", 19, WHITE, true);
+        TextView title = referenceLabel("My Profile", 19, WHITE, metropolisSemibold);
         title.setGravity(Gravity.CENTER);
         navigation.addView(title, new FrameLayout.LayoutParams(-1, -1));
         TextView back = button("‹", 30, PURPLE, WHITE, this::returnToMain);
@@ -894,8 +1258,9 @@ public final class MainActivity extends Activity {
         avatarParams.topMargin = dp(34);
         header.addView(avatar, avatarParams);
         body.addView(header, new LinearLayout.LayoutParams(-1, dp(198)));
-        TextView name = label(profileName(), 24, INK, true);
+        TextView name = referenceLabel(profileName(), 24, INK, metropolisBold);
         name.setGravity(Gravity.CENTER);
+        name.setLineSpacing(dp(4), 1f);
         addInset(body, name, 16, 1, 10);
         TextView verification = label("✓  Verified", 12, WHITE, false);
         verification.setGravity(Gravity.CENTER);
@@ -906,7 +1271,10 @@ public final class MainActivity extends Activity {
         badge.gravity = Gravity.CENTER_HORIZONTAL;
         badge.bottomMargin = dp(10);
         body.addView(verification, badge);
-        TextView vcard = button("Generate vCard   ▦", 16, 0xffdaf5fc, INK, this::chooseVCardLocation);
+        TextView vcard = button("Generate vCard", 16, 0xffdaf5fc, INK, this::chooseVCardLocation);
+        vcard.setTypeface(metropolisRegular);
+        vcard.setCompoundDrawablesRelative(null, null, inlineIcon(R.drawable.ref_menu_qr, MUTED, 17), null);
+        vcard.setCompoundDrawablePadding(dp(11));
         LinearLayout.LayoutParams vcardParams = new LinearLayout.LayoutParams(-2, dp(40));
         vcardParams.gravity = Gravity.CENTER_HORIZONTAL;
         vcardParams.bottomMargin = dp(28);
@@ -928,14 +1296,19 @@ public final class MainActivity extends Activity {
             fields.addView(line, new LinearLayout.LayoutParams(-1, -2));
         }
         addInset(body, fields, 16, 0, 18);
-        addInset(body, label("Quick Links", 17, INK, true), 16, 1, 14);
+        addInset(body, referenceLabel("Quick Links", 17, INK, metropolisBold), 16, 1, 14);
         HorizontalScrollView links = horizontal();
         LinearLayout linksRow = row();
         links.addView(linksRow);
-        for (String text : new String[]{"My Account", "Nominee", "My Activity"}) {
+        String[] shortcuts = {"My Account", "Nominee", "My Activity"};
+        int[] shortcutIcons = {R.drawable.ref_menu_account, R.drawable.ref_nominee, R.drawable.ref_activity};
+        for (int i = 0; i < shortcuts.length; i++) {
+            String text = shortcuts[i];
             TextView link = button(text, 13, SURFACE, MUTED, text.equals("My Account")
                     ? () -> show(Screen.MENU) : this::serviceUnavailable);
             link.setBackground(outline(SURFACE, 25));
+            link.setCompoundDrawablesRelative(inlineIcon(shortcutIcons[i], PURPLE, 17), null, null, null);
+            link.setCompoundDrawablePadding(dp(8));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(40));
             params.rightMargin = dp(9);
             linksRow.addView(link, params);
@@ -975,8 +1348,16 @@ public final class MainActivity extends Activity {
 
     private void about() {
         new AlertDialog.Builder(this).setTitle("DigiLocker Beta")
-                .setMessage("Android demonstration build · v0.2.0\n\nThe profile badge is a demonstration of the interface. Identity and document verification require a live issuer connection.")
+                .setMessage("Android demonstration build · v" + appVersion() + "\n\nThe profile badge is a demonstration of the interface. Identity and document verification require a live issuer connection.")
                 .setPositiveButton("Close", null).show();
+    }
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (android.content.pm.PackageManager.NameNotFoundException error) {
+            throw new IllegalStateException("App package is unavailable", error);
+        }
     }
 
     private void editProfile() {
@@ -1106,23 +1487,43 @@ public final class MainActivity extends Activity {
             arrow.setContentDescription("Back");
             bar.addView(arrow, new LinearLayout.LayoutParams(dp(49), dp(53)));
         }
-        TextView text = label(title, 19, tint, true);
+        TextView text = referenceLabel(title, 18, tint, metropolisBold);
         if (!back) text.setPadding(dp(18), 0, 0, 0);
         text.setMaxLines(1);
         text.setEllipsize(android.text.TextUtils.TruncateAt.END);
         bar.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
-        if (screen == Screen.VIEWER) {
-            View icon = avatar(35);
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(35), dp(35));
-            params.rightMargin = dp(15);
-            bar.addView(icon, params);
-        }
         bar.setMinimumHeight(dp(53));
         return bar;
     }
 
     private View avatar(int diameter) {
         return avatar(diameter, diameter);
+    }
+
+    private View ringedAvatar(int diameter) {
+        FrameLayout ring = new FrameLayout(this);
+        ring.setBackground(shape(0xff47ab79, diameter));
+        ring.setClipToOutline(true);
+        int border = dp(diameter > 60 ? 3 : 2);
+        ring.setPadding(border, border, border, border);
+        View picture;
+        if (portrait == null) {
+            TextView initial = label(profileName().substring(0, 1).toUpperCase(Locale.ROOT),
+                    diameter / 2, PURPLE, true);
+            initial.setGravity(Gravity.CENTER);
+            initial.setBackgroundColor(LAVENDER);
+            picture = initial;
+        } else {
+            ImageView photo = new ImageView(this);
+            photo.setImageBitmap(portrait);
+            photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            photo.setBackground(shape(WHITE, diameter));
+            photo.setClipToOutline(true);
+            picture = photo;
+        }
+        picture.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        ring.addView(picture, new FrameLayout.LayoutParams(-1, -1));
+        return ring;
     }
 
     private View avatar(int diameter, int corner) {
@@ -1153,12 +1554,13 @@ public final class MainActivity extends Activity {
     private void tile(LinearLayout tiles, String title, String icon, Runnable action) {
         LinearLayout view = column();
         view.setPadding(dp(10), dp(9), dp(7), dp(8));
-        view.setBackground(touch(0xfff0eff2, 5));
+        view.setBackground(touch(0xfff3f3f3, 5));
         view.setElevation(dp(1));
         view.addView(graphic(icon, 0xff367ba7),
                 new LinearLayout.LayoutParams(dp(31), dp(31)));
         view.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-        TextView text = label(title, 13, INK, false);
+        TextView text = referenceLabel(title, 13, INK, metropolisRegular);
+        text.setLineSpacing(dp(3), 1f);
         text.setPadding(0, dp(6), 0, 0);
         view.addView(text);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(89), 1);
@@ -1181,29 +1583,76 @@ public final class MainActivity extends Activity {
         addInset(body, tiles, 10, 0, 13);
     }
 
-    private void browseCards(LinearLayout body, EditText filter, String[] titles) {
+    private void browseCards(LinearLayout body, EditText filter, String[] titles, boolean popular) {
         HorizontalScrollView scroller = horizontal();
         LinearLayout cards = row();
         scroller.addView(cards);
         for (int i = 0; i < titles.length; i++) {
             String title = titles[i];
             LinearLayout card = row();
-            card.setBackground(outline(i % 2 == 0 ? WHITE : LAVENDER, 10));
+            int paper = switch (i % 3) {
+                case 0 -> 0xffeae8fa;
+                case 1 -> 0xffe2edf8;
+                default -> 0xfffceee9;
+            };
+            card.setBackground(outline(popular ? paper : WHITE, popular ? 9 : 27));
             card.setPadding(dp(11), dp(8), dp(9), dp(8));
-            card.addView(graphic(kind(title), VIOLET), new LinearLayout.LayoutParams(dp(34), dp(36)));
-            TextView text = label(title, 14, PURPLE, true);
-            text.setPadding(dp(7), 0, 0, 0);
+            String icon = switch (title) {
+                case "UAN Card" -> "fund_art";
+                case "Vehicle Registration" -> "licence";
+                case "Degree / Diploma Marksheet" -> "credential_art";
+                default -> kind(title);
+            };
+            int art = popular ? 57 : 31;
+            card.addView(graphic(icon, VIOLET), new LinearLayout.LayoutParams(dp(art), dp(art)));
+            String caption = title.equals("PAN Card") ? "PAN Verification Record" : title;
+            TextView text = referenceLabel(caption, popular ? 13 : 14, popular ? PURPLE : INK,
+                    popular ? metropolisBold : metropolisRegular);
+            text.setPadding(dp(9), 0, 0, 0);
+            text.setLineSpacing(dp(2), 1f);
             card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
             card.setOnClickListener(v -> filter.setText(title));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(157), dp(88));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(popular ? 168 : 224),
+                    dp(popular ? 107 : 62));
             params.rightMargin = dp(10);
             cards.addView(card, params);
         }
         addInset(body, scroller, 14, 0, 9);
     }
 
+    private void stateLinks(LinearLayout body, EditText filter) {
+        HorizontalScrollView scroller = horizontal();
+        LinearLayout states = row();
+        states.setGravity(Gravity.TOP);
+        states.setPadding(dp(14), dp(5), 0, dp(6));
+        states.setClipChildren(false);
+        scroller.addView(states);
+        String[] names = {"Andaman and Nicobar", "Arunachal Pradesh", "Assam", "Bihar"};
+        int[] colors = {0xff467994, 0xffe19b68, 0xff6d9564, 0xffc58361};
+        for (int i = 0; i < names.length; i++) {
+            String state = names[i];
+            LinearLayout item = column();
+            item.setGravity(Gravity.CENTER_HORIZONTAL);
+            FrameLayout circle = new FrameLayout(this);
+            circle.setBackground(shape(WHITE, 35));
+            circle.setElevation(dp(3));
+            circle.addView(new LockerIcon(this, "pin", colors[i]),
+                    new FrameLayout.LayoutParams(dp(31), dp(31), Gravity.CENTER));
+            item.addView(circle, new LinearLayout.LayoutParams(dp(57), dp(57)));
+            TextView title = referenceLabel(state, 12, INK, metropolisRegular);
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(dp(2), dp(11), dp(2), 0);
+            item.addView(title);
+            item.setOnClickListener(v -> filter.setText(state));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(80), -2);
+            params.rightMargin = dp(13);
+            states.addView(item, params);
+        }
+        body.addView(scroller);
+    }
+
     private void section(LinearLayout body, String title) {
-        addInset(body, label(title, 18, INK, true), 15, 12, 11);
+        addInset(body, referenceLabel(title, 17, INK, metropolisBold), 15, 15, 13);
     }
 
     private HorizontalScrollView horizontal() {
@@ -1226,6 +1675,9 @@ public final class MainActivity extends Activity {
 
     private View graphic(String name, int tint) {
         int resource = switch (name) {
+            case "identity" -> R.drawable.issuer_aadhaar;
+            case "pan" -> R.drawable.issuer_income_tax;
+            case "licence" -> R.drawable.issuer_maharashtra_transport;
             case "home" -> R.drawable.ref_home;
             case "search" -> R.drawable.ref_search;
             case "issued" -> R.drawable.ref_issued;
@@ -1241,6 +1693,9 @@ public final class MainActivity extends Activity {
             case "nominee" -> R.drawable.ref_nominee;
             case "activity" -> R.drawable.ref_activity;
             case "drive_art" -> R.drawable.ref_drive;
+            case "credential_art" -> R.drawable.ref_credential;
+            case "phone_art" -> R.drawable.ref_phone;
+            case "fund_art" -> R.drawable.ref_fund;
             default -> 0;
         };
         if (resource == 0) return new LockerIcon(this, name, tint);
@@ -1260,7 +1715,8 @@ public final class MainActivity extends Activity {
     private static String issuer(String type) {
         return switch (type) {
             case "Aadhaar Card" -> "Unique Identification Authority of India (UIDAI)";
-            case "Driving Licence", "Vehicle Registration" -> "Motor Vehicles Department";
+            case "Driving Licence" -> "Motor Vehicle Department, Maharashtra";
+            case "Vehicle Registration" -> "Motor Vehicles Department";
             case "PAN Card" -> "Income Tax Department";
             case "Passport" -> "Ministry of External Affairs";
             case "Voter ID" -> "Election Commission of India";
@@ -1271,8 +1727,8 @@ public final class MainActivity extends Activity {
     private String kind(String type) {
         return switch (type) {
             case "Aadhaar Card" -> "identity";
-            case "Driving Licence", "Vehicle Registration" -> "licence";
-            case "PAN Card" -> "pan";
+            case "Driving Licence", "Driving License" -> "licence";
+            case "PAN Card", "PAN Verification Record" -> "pan";
             default -> "card";
         };
     }
@@ -1319,6 +1775,13 @@ public final class MainActivity extends Activity {
         return text;
     }
 
+    private TextView referenceLabel(String value, int size, int tint, Typeface font) {
+        TextView text = label(value, size, tint, false);
+        text.setTypeface(font);
+        text.setIncludeFontPadding(false);
+        return text;
+    }
+
     private TextView button(String title, int size, int background, int text, Runnable action) {
         TextView view = label(title, size, text, true);
         view.setGravity(Gravity.CENTER);
@@ -1340,6 +1803,23 @@ public final class MainActivity extends Activity {
         border.setStroke(dp(1), 0xffdddbe7);
         view.setBackground(border);
         return view;
+    }
+
+    private EditText searchBox(String hint) {
+        EditText view = field(hint);
+        view.setSingleLine(true);
+        view.setBackground(outline(WHITE, 28));
+        view.setPadding(dp(17), 0, dp(17), 0);
+        view.setCompoundDrawablesRelative(inlineIcon(R.drawable.ref_search, MUTED, 19), null, null, null);
+        view.setCompoundDrawablePadding(dp(10));
+        return view;
+    }
+
+    private android.graphics.drawable.Drawable inlineIcon(int resource, int tint, int size) {
+        android.graphics.drawable.Drawable icon = getDrawable(resource).mutate();
+        icon.setTint(tint);
+        icon.setBounds(0, 0, dp(size), dp(size));
+        return icon;
     }
 
     private GradientDrawable shape(int tint, int radius) {

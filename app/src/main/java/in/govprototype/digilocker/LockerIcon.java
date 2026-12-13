@@ -62,6 +62,10 @@ final class LockerIcon extends View {
                 canvas.drawArc(5, 5, 23, 23, 15, 310, false, paint);
                 polyline(canvas, 22, 4, 22, 11, 15, 11);
             }
+            case "pages" -> {
+                canvas.drawRoundRect(5, 5, 23, 12, 1.5f, 1.5f, paint);
+                canvas.drawRoundRect(5, 16, 23, 23, 1.5f, 1.5f, paint);
+            }
             case "share", "switch" -> {
                 canvas.drawCircle(6, 14, 2.8f, paint);
                 canvas.drawCircle(22, 6, 2.8f, paint);
@@ -78,6 +82,17 @@ final class LockerIcon extends View {
                 canvas.drawRoundRect(7, 3, 21, 25, 3, 3, paint);
                 canvas.drawCircle(14, 12, 2, paint);
                 canvas.drawLine(12, 21, 16, 21, paint);
+            }
+            case "pin" -> {
+                path.reset();
+                path.moveTo(14, 25);
+                path.cubicTo(11, 21, 6, 16, 6, 11);
+                path.cubicTo(6, 6, 9, 3, 14, 3);
+                path.cubicTo(19, 3, 22, 6, 22, 11);
+                path.cubicTo(22, 16, 17, 21, 14, 25);
+                path.close();
+                canvas.drawPath(path, paint);
+                canvas.drawCircle(14, 11, 2.5f, paint);
             }
             default -> {
                 canvas.drawRoundRect(3, 6, 25, 22, 3, 3, paint);
