@@ -49,18 +49,22 @@ public final class MainActivity extends Activity {
     static final int LAVENDER = 0xffeee9ff;
     private static final int WHITE = Color.WHITE;
     private static final int PICK = 101;
+    private static final int PICK_PHOTO = 102;
+    private static final int EXPORT_VCARD = 103;
     private static final String[] TYPES = {
             "Aadhaar Card", "Driving Licence", "PAN Card", "Passport", "Voter ID",
             "Vehicle Registration", "Marksheet", "Other"
     };
 
-    private enum Screen { HOME, SEARCH, ISSUED, MENU, PROFILE, IMPORT, VIEWER }
+    private enum Screen { HOME, SEARCH, ISSUED, MENU, PROFILE, SETTINGS, IMPORT, VIEWER }
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ArrayList<Uri> selected = new ArrayList<>();
     private List<DocumentStore.Entry> documents = Collections.emptyList();
     private Screen screen = Screen.HOME;
     private Screen previous = Screen.HOME;
     private DocumentStore store;
+    private ProfilePhoto profilePhoto;
+    private Bitmap portrait;
     private LinearLayout root;
     private ScrollView scroll;
     private LinearLayout results;
@@ -83,6 +87,8 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         store = new DocumentStore(this);
+        profilePhoto = new ProfilePhoto(this);
+        portrait = profilePhoto.read();
         try { documents = store.list(); }
         catch (Exception error) { toast("Couldn’t load saved documents."); }
         if (state != null) {
@@ -118,6 +124,7 @@ public final class MainActivity extends Activity {
         if (saving) return;
         switch (screen) {
             case VIEWER, PROFILE -> returnToMain();
+            case SETTINGS -> show(Screen.MENU);
             case IMPORT -> show(Screen.ISSUED);
             case SEARCH, ISSUED, MENU -> show(Screen.HOME);
             case HOME -> super.onBackPressed();
@@ -133,16 +140,17 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(SURFACE);
         root.setFocusableInTouchMode(true);
         setContentView(root);
-        getWindow().setStatusBarColor(next == Screen.VIEWER || next == Screen.IMPORT ? WHITE : PURPLE);
-        getWindow().getDecorView().setSystemUiVisibility(next == Screen.VIEWER || next == Screen.IMPORT
-                ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
+        boolean light = next == Screen.VIEWER || next == Screen.IMPORT || next == Screen.MENU || next == Screen.SETTINGS;
+        getWindow().setStatusBarColor(light ? SURFACE : PURPLE);
+        getWindow().getDecorView().setSystemUiVisibility(light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
         getWindow().setNavigationBarColor(WHITE);
         switch (next) {
             case HOME -> home();
-            case ISSUED -> listScreen(false);
-            case SEARCH -> listScreen(true);
+            case ISSUED -> issued();
+            case SEARCH -> search();
             case MENU -> menu();
             case PROFILE -> profile();
+            case SETTINGS -> settings();
             case IMPORT -> importScreen("");
             case VIEWER -> viewer();
         }
@@ -159,20 +167,20 @@ public final class MainActivity extends Activity {
         FrameLayout hero = new FrameLayout(this);
         body.addView(hero, new LinearLayout.LayoutParams(-1, -2));
         HeroBackground curve = new HeroBackground(this);
-        hero.addView(curve, new FrameLayout.LayoutParams(-1, dp(294)));
+        hero.addView(curve, new FrameLayout.LayoutParams(-1, dp(309)));
         LinearLayout stack = column();
         hero.addView(stack, new FrameLayout.LayoutParams(-1, -2));
         stack.addView(brand(false), new LinearLayout.LayoutParams(-1, dp(49)));
 
         LinearLayout greeting = row();
         greeting.setPadding(dp(19), dp(8), dp(19), dp(10));
-        TextView welcome = label("Welcome,\n" + profileName(), 25, WHITE, true);
+        TextView welcome = label("Welcome, " + profileName(), 25, WHITE, true);
         welcome.setLineSpacing(dp(1), 1f);
         greeting.addView(welcome, new LinearLayout.LayoutParams(0, -2, 1));
         greeting.addView(avatar(49), new LinearLayout.LayoutParams(dp(49), dp(49)));
         greeting.getChildAt(1).setOnClickListener(v -> openProfile());
         stack.addView(greeting);
-        TextView intro = label("Access your ID documents and personal copies.", 14, WHITE, false);
+        TextView intro = label("Access your identity cards and documents in one place.", 14, WHITE, false);
         intro.setPadding(dp(19), dp(7), dp(24), dp(11));
         stack.addView(intro);
 
@@ -193,10 +201,13 @@ public final class MainActivity extends Activity {
                 getResources().getDisplayMetrics().density * .69)));
         for (DocumentStore.Entry entry : documents) {
             String format = entry.pages().get(0).mime().equals("application/pdf") ? "PDF document" : "Photo document";
-            addCard(cards, entry.name(), "Added manually", format, kind(entry.type()),
+            addCard(cards, entry.name(), format, issuer(entry.type()), kind(entry.type()),
                     cardWidth, () -> open(entry));
         }
-        addCard(cards, "Add document", "PDF or photos", "Add to Issued", "add", cardWidth, () -> beginImport(null));
+        if (documents.isEmpty()) {
+            addCard(cards, "No documents yet", "Issued Documents", "See All", "issued",
+                    cardWidth, () -> show(Screen.ISSUED));
+        }
         stack.addView(carousel);
 
         LinearLayout banner = row();
@@ -211,26 +222,49 @@ public final class MainActivity extends Activity {
         bannerCopy.addView(view, viewParams);
         banner.addView(bannerCopy, new LinearLayout.LayoutParams(0, -2, 1));
         banner.addView(new LockerIcon(this, "wallet", VIOLET), new LinearLayout.LayoutParams(dp(74), dp(74)));
-        addInset(body, banner, 14, 15, 12);
+        HorizontalScrollView banners = horizontal();
+        LinearLayout bannerRow = row();
+        banners.addView(bannerRow);
+        int panelWidth = Math.min(550, Math.max(250, getResources().getConfiguration().screenWidthDp - 38));
+        LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(dp(panelWidth), dp(135));
+        bannerParams.rightMargin = dp(12);
+        bannerRow.addView(banner, bannerParams);
+        LinearLayout access = column();
+        access.setBackground(outline(WHITE, 10));
+        access.setPadding(dp(14), dp(13), dp(12), dp(12));
+        access.addView(label("Access UMANG in DigiLocker", 16, 0xff244b85, true));
+        access.addView(label("Your one-stop destination for all Government services.", 13, INK, false));
+        LinearLayout.LayoutParams accessButton = new LinearLayout.LayoutParams(-2, dp(36));
+        accessButton.topMargin = dp(10);
+        access.addView(button("Access UMANG", 13, 0xffed791e, WHITE, this::serviceUnavailable), accessButton);
+        bannerRow.addView(access, new LinearLayout.LayoutParams(dp(panelWidth), dp(135)));
+        addInset(body, banners, 15, 17, 12);
 
         TextView utility = label("DigiLocker Utility", 18, INK, true);
         addInset(body, utility, 15, 15, 9);
-        LinearLayout utilities = row();
-        tile(utilities, "Authenticator", "lock", this::serviceUnavailable);
-        tile(utilities, "Drive", "folder", this::driveInfo);
-        tile(utilities, "Verifiable Credential", "issued", this::serviceUnavailable);
-        addInset(body, utilities, 10, 0, 16);
+        utilityRow(body, new String[]{"Authenticator", "Drive", "Verifiable Credential"}, new String[]{"lock", "folder", "card"});
+        utilityRow(body, new String[]{"Govt. Employee", "Nominee", "My Consent"}, new String[]{"emblem", "nominee", "consent"});
+        utilityRow(body, new String[]{"My Activity", "Scan QR", "UMANG"}, new String[]{"activity", "qr", "phone"});
+        utilityRow(body, new String[]{"ABHA"}, new String[]{"abha"});
+        section(body, "Document you might need");
+        LinearLayout suggestions = row();
+        for (String suggestion : new String[]{"Employees Provident Fund", "Ministry of Road Transport", "Food and Public Distribution"}) {
+            TextView link = button(suggestion, 12, WHITE, INK, () -> show(Screen.SEARCH));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(72), 1);
+            params.setMargins(dp(4), 0, dp(4), 0);
+            suggestions.addView(link, params);
+        }
+        addInset(body, suggestions, 12, 0, 12);
+        section(body, "New in DigiLocker");
 
-        LinearLayout floating = brand(true);
-        floating.setBackgroundColor(WHITE);
+        LinearLayout floating = brand(false);
+        floating.setBackgroundColor(PURPLE);
         floating.setElevation(dp(2));
         floating.setVisibility(View.GONE);
         frame.addView(floating, new FrameLayout.LayoutParams(-1, dp(49)));
         scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> {
             boolean collapsed = y >= dp(49);
             floating.setVisibility(collapsed ? View.VISIBLE : View.GONE);
-            getWindow().setStatusBarColor(collapsed ? WHITE : PURPLE);
-            getWindow().getDecorView().setSystemUiVisibility(collapsed ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0);
         });
     }
 
@@ -241,7 +275,7 @@ public final class MainActivity extends Activity {
         card.setElevation(dp(2));
         card.setPadding(dp(12), dp(16), dp(12), dp(14));
         LinearLayout top = row();
-        LockerIcon mark = new LockerIcon(this, icon, icon.equals("aadhaar") ? 0xffdf6c26 : VIOLET);
+        View mark = graphic(icon, icon.equals("aadhaar") ? 0xffdf6c26 : VIOLET);
         top.addView(mark, new LinearLayout.LayoutParams(dp(56), dp(62)));
         LinearLayout copy = column();
         TextView name = label(title, 17, INK, true);
@@ -262,22 +296,69 @@ public final class MainActivity extends Activity {
         card.setOnClickListener(v -> action.run());
     }
 
-    private void listScreen(boolean searchOnly) {
-        root.addView(toolbar(searchOnly ? "Search" : "Issued Documents", false, false, null));
+    private void issued() {
+        root.addView(toolbar("Issued Documents", false, false, null));
         LinearLayout body = primaryScroll();
-        EditText filter = field(searchOnly ? "Search your documents" : "Search Issued Documents");
+        EditText filter = field("Search Issued Documents");
         filter.setSingleLine(true);
         addInset(body, filter, 17, 15, 10);
-        if (!searchOnly) {
-            addInset(body, button("+ Add document", 15, VIOLET, WHITE, () -> beginImport(null)), 17, 0, 10, 45);
-        }
+        addInset(body, button("+ Add document", 15, VIOLET, WHITE, () -> beginImport(null)), 17, 0, 10, 45);
         results = column();
         body.addView(results);
         showResults("");
+        watchSearch(filter, () -> showResults(filter.getText().toString()));
+    }
+
+    private void search() {
+        LinearLayout body = primaryScroll();
+        FrameLayout header = new FrameLayout(this);
+        header.addView(new HeroBackground(this), new FrameLayout.LayoutParams(-1, dp(220)));
+        LinearLayout content = column();
+        header.addView(content, new FrameLayout.LayoutParams(-1, -2));
+        content.addView(brand(false), new LinearLayout.LayoutParams(-1, dp(51)));
+        addInset(content, label("Find your documents\nin DigiLocker", 27, WHITE, true), 20, 14, 18);
+        EditText field = field("Search for documents");
+        field.setSingleLine();
+        field.setPadding(dp(23), 0, dp(20), 0);
+        field.setBackground(shape(WHITE, 28));
+        field.setElevation(dp(6));
+        addInset(content, field, 19, 3, 14, 53);
+        body.addView(header);
+        LinearLayout browse = column();
+        body.addView(browse);
+        HorizontalScrollView tags = horizontal();
+        LinearLayout tagsRow = row();
+        tags.addView(tagsRow);
+        for (String type : new String[]{"PAN Card", "UAN Card", "Aadhaar Card", "Driving Licence"}) {
+            TextView chip = button(type, 13, SURFACE, INK, () -> field.setText(type));
+            chip.setBackground(outline(SURFACE, 24));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(39));
+            params.rightMargin = dp(7);
+            tagsRow.addView(chip, params);
+        }
+        addInset(browse, tags, 12, 6, 8);
+        section(browse, "Most Popular Documents");
+        browseCards(browse, field, new String[]{"PAN Card", "UAN Card", "Aadhaar Card"});
+        section(browse, "New Added Documents");
+        browseCards(browse, field, new String[]{"Degree / Diploma Marksheet", "Vehicle Registration"});
+        section(browse, "States");
+        browseCards(browse, field, new String[]{"Andaman and Nicobar", "Arunachal Pradesh", "Assam", "Bihar"});
+        results = column();
+        body.addView(results);
+        results.setVisibility(View.GONE);
+        watchSearch(field, () -> {
+            String query = field.getText().toString().trim();
+            browse.setVisibility(query.isEmpty() ? View.VISIBLE : View.GONE);
+            results.setVisibility(query.isEmpty() ? View.GONE : View.VISIBLE);
+            if (!query.isEmpty()) showResults(query);
+        });
+    }
+
+    private void watchSearch(EditText filter, Runnable update) {
         filter.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                showResults(s.toString());
+                update.run();
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -312,11 +393,11 @@ public final class MainActivity extends Activity {
         LinearLayout card = row();
         card.setBackground(touch(WHITE, 9));
         card.setPadding(dp(12), dp(7), dp(4), dp(7));
-        card.addView(new LockerIcon(this, kind(entry.type()), VIOLET), new LinearLayout.LayoutParams(dp(42), dp(42)));
+        card.addView(graphic(kind(entry.type()), VIOLET), new LinearLayout.LayoutParams(dp(42), dp(42)));
         LinearLayout text = column();
         text.setPadding(dp(9), dp(4), 0, dp(4));
         text.addView(label(entry.name(), 16, INK, true));
-        text.addView(label("Added manually", 13, MUTED, false));
+        text.addView(label(issuer(entry.type()), 13, MUTED, false));
         card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
         TextView more = button("⋮", 24, WHITE, INK, null);
         more.setContentDescription("Options for " + entry.name());
@@ -328,11 +409,14 @@ public final class MainActivity extends Activity {
 
     private void actions(View anchor, DocumentStore.Entry entry) {
         PopupMenu popup = new PopupMenu(this, anchor);
-        for (String action : new String[]{"View", "Share", "Replace", "Remove"}) popup.getMenu().add(action);
+        for (String action : new String[]{"View", "Share", "Details", "Replace", "Remove"}) popup.getMenu().add(action);
         popup.setOnMenuItemClickListener(item -> {
             switch (item.getTitle().toString()) {
                 case "View" -> open(entry);
                 case "Share" -> share(entry);
+                case "Details" -> new AlertDialog.Builder(this).setTitle(entry.name())
+                        .setMessage("Type: " + entry.type() + "\nSource: Imported file")
+                        .setPositiveButton("Close", null).show();
                 case "Replace" -> beginImport(entry);
                 case "Remove" -> confirmRemove(entry);
             }
@@ -459,6 +543,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (result == RESULT_OK && data != null && data.getData() != null) {
+            if (request == PICK_PHOTO) {
+                savePhoto(data.getData());
+                return;
+            }
+            if (request == EXPORT_VCARD) {
+                exportVCard(data.getData());
+                return;
+            }
+        }
         if (request != PICK || result != RESULT_OK || data == null || screen != Screen.IMPORT) return;
         ArrayList<Uri> picked = new ArrayList<>();
         ClipData clip = data.getClipData();
@@ -550,7 +644,7 @@ public final class MainActivity extends Activity {
         nextPage = button("›", 24, WHITE, PURPLE, () -> setPage(page + 1));
         nextPage.setContentDescription("Next page");
         controls.addView(previousPage, new LinearLayout.LayoutParams(dp(48), dp(49)));
-        pageNumber = label("Added manually", 13, MUTED, false);
+        pageNumber = label("", 13, MUTED, false);
         pageNumber.setGravity(Gravity.CENTER);
         controls.addView(pageNumber, new LinearLayout.LayoutParams(0, dp(49), 1));
         controls.addView(nextPage, new LinearLayout.LayoutParams(dp(48), dp(49)));
@@ -589,7 +683,7 @@ public final class MainActivity extends Activity {
                     pages = count;
                     viewerLoading.setVisibility(View.GONE);
                     viewerImage.setBitmap(bitmap);
-                    pageNumber.setText((index + 1) + " / " + count + " · Added manually");
+                    pageNumber.setText((index + 1) + " / " + count);
                     previousPage.setEnabled(index > 0);
                     nextPage.setEnabled(index + 1 < count);
                     previousPage.setAlpha(index > 0 ? 1 : .35f);
@@ -683,7 +777,7 @@ public final class MainActivity extends Activity {
         LinearLayout item = column();
         item.setGravity(Gravity.CENTER);
         item.setBackground(touch(WHITE, 6));
-        item.addView(new LockerIcon(this, icon, tint), new LinearLayout.LayoutParams(dp(24), dp(24)));
+        item.addView(graphic(icon, tint), new LinearLayout.LayoutParams(dp(24), dp(24)));
         TextView caption = label(title, 10, tint, true);
         caption.setGravity(Gravity.CENTER);
         item.addView(caption);
@@ -694,12 +788,50 @@ public final class MainActivity extends Activity {
     }
 
     private void menu() {
-        root.addView(toolbar("Menu", false, false, null));
         LinearLayout body = primaryScroll();
-        addInset(body, button("My Profile", 16, WHITE, PURPLE, this::openProfile), 17, 14, 8, 50);
-        addInset(body, button("Issued Documents", 16, WHITE, PURPLE, () -> show(Screen.ISSUED)), 17, 0, 8, 50);
-        addInset(body, button("Drive", 16, WHITE, PURPLE, this::driveInfo), 17, 0, 8, 50);
-        addInset(body, label("Android prototype · v0.1.0", 13, MUTED, false), 17, 10, 8);
+        LinearLayout account = row();
+        account.setPadding(dp(9), dp(7), dp(11), dp(7));
+        account.setBackground(outline(WHITE, 12));
+        account.addView(avatar(53, 8), new LinearLayout.LayoutParams(dp(53), dp(61)));
+        TextView name = label(profileName(), 17, INK, true);
+        name.setPadding(dp(11), 0, 0, 0);
+        account.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
+        account.addView(label("›", 23, MUTED, false));
+        account.setContentDescription("My Profile");
+        account.setOnClickListener(v -> openProfile());
+        addInset(body, account, 16, 23, 15, 76);
+        menuGroup(body, new String[]{"Drive", "My Account", "Nominee", "Settings"},
+                new String[]{"folder", "profile", "nominee", "settings"},
+                new Runnable[]{this::driveInfo, this::openProfile, this::serviceUnavailable, () -> show(Screen.SETTINGS)});
+        menuGroup(body, new String[]{"Scan QR", "My Activity"}, new String[]{"qr", "activity"},
+                new Runnable[]{this::serviceUnavailable, this::serviceUnavailable});
+        menuGroup(body, new String[]{"Need Help", "About"}, new String[]{"info", "info"},
+                new Runnable[]{this::serviceUnavailable, () -> new AlertDialog.Builder(this).setTitle("About DigiLocker")
+                        .setMessage("Android prototype · v0.2.0").setPositiveButton("Close", null).show()});
+        menuGroup(body, new String[]{"Switch Account", "Logout"}, new String[]{"switch", "logout"},
+                new Runnable[]{this::serviceUnavailable, this::serviceUnavailable});
+        TextView version = label("APP VERSION : 0.2.0", 13, INK, false);
+        version.setGravity(Gravity.CENTER);
+        addInset(body, version, 16, 0, 10);
+    }
+
+    private void menuGroup(LinearLayout body, String[] titles, String[] icons, Runnable[] actions) {
+        LinearLayout group = column();
+        group.setBackground(outline(WHITE, 12));
+        group.setPadding(dp(17), 0, dp(17), 0);
+        for (int i = 0; i < titles.length; i++) {
+            if (i > 0) divider(group);
+            LinearLayout item = row();
+            int tint = titles[i].equals("Logout") ? 0xffd51e24 : PURPLE;
+            item.addView(graphic(icons[i], tint), new LinearLayout.LayoutParams(dp(23), dp(23)));
+            TextView title = label(titles[i], 16, titles[i].equals("Logout") ? tint : INK, false);
+            title.setPadding(dp(16), 0, 0, 0);
+            item.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+            Runnable action = actions[i];
+            item.setOnClickListener(v -> action.run());
+            group.addView(item, new LinearLayout.LayoutParams(-1, dp(54)));
+        }
+        addInset(body, group, 16, 0, 14);
     }
 
     private void openProfile() {
@@ -709,35 +841,99 @@ public final class MainActivity extends Activity {
     }
 
     private void profile() {
-        root.addView(toolbar("My Profile", false, true, this::returnToMain));
+        FrameLayout navigation = new FrameLayout(this);
+        navigation.setBackgroundColor(PURPLE);
+        TextView title = label("My Profile", 19, WHITE, true);
+        title.setGravity(Gravity.CENTER);
+        navigation.addView(title, new FrameLayout.LayoutParams(-1, -1));
+        TextView back = button("‹", 30, PURPLE, WHITE, this::returnToMain);
+        back.setContentDescription("Back");
+        navigation.addView(back, new FrameLayout.LayoutParams(dp(55), -1, Gravity.START));
+        LinearLayout right = row();
+        right.addView(profileAction("refresh", "Refresh profile", () -> {
+            portrait = profilePhoto.read();
+            show(Screen.PROFILE);
+        }), new LinearLayout.LayoutParams(dp(43), -1));
+        right.addView(profileAction("share", "Export contact", this::chooseVCardLocation),
+                new LinearLayout.LayoutParams(dp(43), -1));
+        navigation.addView(right, new FrameLayout.LayoutParams(-2, -1, Gravity.END));
+        root.addView(navigation, new LinearLayout.LayoutParams(-1, dp(53)));
         LinearLayout body = primaryScroll();
         FrameLayout header = new FrameLayout(this);
-        header.addView(new HeroBackground(this), new FrameLayout.LayoutParams(-1, dp(125)));
-        View avatar = avatar(112);
-        FrameLayout.LayoutParams avatarParams = new FrameLayout.LayoutParams(dp(112), dp(112),
+        header.addView(new HeroBackground(this), new FrameLayout.LayoutParams(-1, dp(157)));
+        View avatar = avatar(156);
+        FrameLayout.LayoutParams avatarParams = new FrameLayout.LayoutParams(dp(156), dp(156),
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        avatarParams.topMargin = dp(19);
+        avatarParams.topMargin = dp(34);
         header.addView(avatar, avatarParams);
-        body.addView(header, new LinearLayout.LayoutParams(-1, dp(140)));
+        body.addView(header, new LinearLayout.LayoutParams(-1, dp(198)));
         TextView name = label(profileName(), 24, INK, true);
         name.setGravity(Gravity.CENTER);
-        addInset(body, name, 16, 1, 8);
-        TextView local = label("Local profile", 13, PURPLE, true);
-        local.setGravity(Gravity.CENTER);
-        addInset(body, local, 16, 0, 16);
+        addInset(body, name, 16, 1, 14);
+        TextView vcard = button("Generate vCard   ▦", 16, 0xffdaf5fc, INK, this::chooseVCardLocation);
+        LinearLayout.LayoutParams vcardParams = new LinearLayout.LayoutParams(-2, dp(40));
+        vcardParams.gravity = Gravity.CENTER_HORIZONTAL;
+        vcardParams.bottomMargin = dp(28);
+        body.addView(vcard, vcardParams);
         LinearLayout fields = column();
         fields.setBackground(shape(WHITE, 10));
-        for (String field : new String[]{"Name", "DOB", "Gender", "Mobile", "Email"}) {
+        fields.setPadding(dp(16), 0, 0, 0);
+        String[] keys = {"DOB", "Gender", "Mobile", "Email"};
+        for (int i = 0; i < keys.length; i++) {
+            if (i > 0) divider(fields);
+            String field = keys[i];
             LinearLayout line = row();
-            line.setPadding(dp(13), dp(9), dp(13), dp(9));
-            line.addView(label(field, 15, INK, true), new LinearLayout.LayoutParams(dp(107), -2));
-            line.addView(label(getPreferences(MODE_PRIVATE).getString(field, "—"), 15, INK, false),
+            line.setPadding(dp(8), dp(10), dp(18), dp(10));
+            line.addView(label(field, 16, INK, true), new LinearLayout.LayoutParams(dp(89), -2));
+            String value = getPreferences(MODE_PRIVATE).getString(field, "").trim();
+            line.addView(label(value.isEmpty() ? "—" : value, 16, INK, false),
                     new LinearLayout.LayoutParams(0, -2, 1));
+            line.setMinimumHeight(dp(58));
             fields.addView(line, new LinearLayout.LayoutParams(-1, -2));
         }
         addInset(body, fields, 16, 0, 18);
-        addInset(body, label("Quick Links", 15, INK, true), 16, 1, 7);
-        addInset(body, button("Edit profile", 15, LAVENDER, PURPLE, this::editProfile), 16, 0, 12, 44);
+        addInset(body, label("Quick Links", 17, INK, true), 16, 1, 14);
+        HorizontalScrollView links = horizontal();
+        LinearLayout linksRow = row();
+        links.addView(linksRow);
+        for (String text : new String[]{"My Account", "Nominee", "My Activity"}) {
+            TextView link = button(text, 13, SURFACE, MUTED, text.equals("My Account")
+                    ? () -> show(Screen.MENU) : this::serviceUnavailable);
+            link.setBackground(outline(SURFACE, 25));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(40));
+            params.rightMargin = dp(9);
+            linksRow.addView(link, params);
+        }
+        addInset(body, links, 16, 0, 16);
+    }
+
+    private View profileAction(String icon, String description, Runnable action) {
+        FrameLayout panel = new FrameLayout(this);
+        panel.addView(new LockerIcon(this, icon, WHITE), new FrameLayout.LayoutParams(dp(23), dp(23), Gravity.CENTER));
+        panel.setContentDescription(description);
+        panel.setOnClickListener(v -> action.run());
+        return panel;
+    }
+
+    private void settings() {
+        root.addView(toolbar("Settings", true, true, () -> show(Screen.MENU)));
+        LinearLayout body = primaryScroll();
+        View photo = avatar(92);
+        LinearLayout.LayoutParams photoParams = new LinearLayout.LayoutParams(dp(92), dp(92));
+        photoParams.gravity = Gravity.CENTER_HORIZONTAL;
+        photoParams.setMargins(0, dp(18), 0, dp(16));
+        body.addView(photo, photoParams);
+        menuGroup(body, new String[]{portrait == null ? "Choose profile photo" : "Change profile photo", "Edit profile"},
+                new String[]{"card", "profile"}, new Runnable[]{this::pickPhoto, this::editProfile});
+        if (portrait != null) {
+            menuGroup(body, new String[]{"Remove photo"}, new String[]{"profile"}, new Runnable[]{() ->
+                new AlertDialog.Builder(this).setTitle("Remove profile photo?")
+                        .setNegativeButton("Cancel", null).setPositiveButton("Remove", (d, w) -> {
+                            profilePhoto.remove();
+                            portrait = null;
+                            show(Screen.SETTINGS);
+                        }).show()});
+        }
     }
 
     private void editProfile() {
@@ -751,13 +947,72 @@ public final class MainActivity extends Activity {
             values[i].setText(getPreferences(MODE_PRIVATE).getString(keys[i], ""));
             editor.addView(values[i]);
         }
-        new AlertDialog.Builder(this).setTitle("Edit local profile").setView(editor)
+        ScrollView form = new ScrollView(this);
+        form.addView(editor);
+        new AlertDialog.Builder(this).setTitle("Edit profile").setView(form)
                 .setNegativeButton("Cancel", null).setPositiveButton("Save", (dialog, which) -> {
                     android.content.SharedPreferences.Editor prefs = getPreferences(MODE_PRIVATE).edit();
                     for (int i = 0; i < keys.length; i++) prefs.putString(keys[i], values[i].getText().toString().trim());
                     prefs.apply();
-                    show(Screen.PROFILE);
+                    show(Screen.SETTINGS);
                 }).show();
+    }
+
+    private void pickPhoto() {
+        if (saving) return;
+        Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("image/*");
+        startActivityForResult(picker, PICK_PHOTO);
+    }
+
+    private void savePhoto(Uri uri) {
+        saving = true;
+        worker.execute(() -> {
+            try {
+                Bitmap photo = profilePhoto.save(uri);
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    saving = false;
+                    portrait = photo;
+                    show(Screen.SETTINGS);
+                    toast("Profile photo updated");
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    saving = false;
+                    toast("Couldn’t read that photo. Try another image.");
+                });
+            }
+        });
+    }
+
+    private void chooseVCardLocation() {
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("text/x-vcard").putExtra(Intent.EXTRA_TITLE, "contact.vcf");
+        startActivityForResult(create, EXPORT_VCARD);
+    }
+
+    private void exportVCard(Uri uri) {
+        android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        String name = vcardText(prefs.getString("Name", ""));
+        String phone = vcardText(prefs.getString("Mobile", ""));
+        String email = vcardText(prefs.getString("Email", ""));
+        String card = "BEGIN:VCARD\r\nVERSION:3.0\r\nN:" + name + ";;;;\r\nFN:" + name + "\r\n"
+                + (phone.isEmpty() ? "" : "TEL;TYPE=CELL:" + phone + "\r\n")
+                + (email.isEmpty() ? "" : "EMAIL:" + email + "\r\n") + "END:VCARD\r\n";
+        try (java.io.OutputStream output = getContentResolver().openOutputStream(uri)) {
+            if (output == null) throw new java.io.IOException("File unavailable");
+            output.write(card.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            toast("vCard saved");
+        } catch (java.io.IOException error) {
+            toast("Couldn’t save the vCard");
+        }
+    }
+
+    private static String vcardText(String value) {
+        return value.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
+                .replace("\r\n", "\\n").replace("\n", "\\n").replace("\r", "\\n");
     }
 
     private String profileName() {
@@ -820,9 +1075,28 @@ public final class MainActivity extends Activity {
     }
 
     private View avatar(int diameter) {
+        return avatar(diameter, diameter);
+    }
+
+    private View avatar(int diameter, int corner) {
+        if (portrait != null) {
+            FrameLayout frame = new FrameLayout(this);
+            frame.setBackground(shape(WHITE, corner));
+            frame.setClipToOutline(true);
+            int ring = dp(diameter > 100 ? 8 : 2);
+            frame.setPadding(ring, ring, ring, ring);
+            ImageView image = new ImageView(this);
+            image.setImageBitmap(portrait);
+            image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            image.setBackground(shape(WHITE, corner));
+            image.setClipToOutline(true);
+            frame.addView(image, new FrameLayout.LayoutParams(-1, -1));
+            frame.setContentDescription("My Profile");
+            return frame;
+        }
         TextView view = label(profileName().substring(0, 1).toUpperCase(Locale.ROOT), diameter / 2, PURPLE, true);
         view.setGravity(Gravity.CENTER);
-        GradientDrawable oval = shape(0xffe9e1ff, diameter);
+        GradientDrawable oval = shape(0xffe9e1ff, corner);
         oval.setStroke(dp(2), WHITE);
         view.setBackground(oval);
         view.setContentDescription("My Profile");
@@ -834,8 +1108,9 @@ public final class MainActivity extends Activity {
         view.setPadding(dp(10), dp(9), dp(7), dp(8));
         view.setBackground(touch(0xfff0eff2, 5));
         view.setElevation(dp(1));
-        view.addView(new LockerIcon(this, icon, icon.equals("folder") ? 0xffc48516 : 0xff367ba7),
+        view.addView(graphic(icon, 0xff367ba7),
                 new LinearLayout.LayoutParams(dp(31), dp(31)));
+        view.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
         TextView text = label(title, 13, INK, false);
         text.setPadding(0, dp(6), 0, 0);
         view.addView(text);
@@ -843,6 +1118,108 @@ public final class MainActivity extends Activity {
         params.setMargins(dp(4), 0, dp(4), 0);
         tiles.addView(view, params);
         view.setOnClickListener(v -> action.run());
+    }
+
+    private void utilityRow(LinearLayout body, String[] labels, String[] icons) {
+        LinearLayout tiles = row();
+        for (int i = 0; i < labels.length; i++) {
+            tile(tiles, labels[i], icons[i].equals("folder") ? "drive_art" : icons[i],
+                    labels[i].equals("Drive") ? this::driveInfo : this::serviceUnavailable);
+        }
+        for (int i = labels.length; i < 3; i++) {
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(89), 1);
+            params.setMargins(dp(4), 0, dp(4), 0);
+            tiles.addView(new View(this), params);
+        }
+        addInset(body, tiles, 10, 0, 13);
+    }
+
+    private void browseCards(LinearLayout body, EditText filter, String[] titles) {
+        HorizontalScrollView scroller = horizontal();
+        LinearLayout cards = row();
+        scroller.addView(cards);
+        for (int i = 0; i < titles.length; i++) {
+            String title = titles[i];
+            LinearLayout card = row();
+            card.setBackground(outline(i % 2 == 0 ? WHITE : LAVENDER, 10));
+            card.setPadding(dp(11), dp(8), dp(9), dp(8));
+            card.addView(graphic(kind(title), VIOLET), new LinearLayout.LayoutParams(dp(34), dp(36)));
+            TextView text = label(title, 14, PURPLE, true);
+            text.setPadding(dp(7), 0, 0, 0);
+            card.addView(text, new LinearLayout.LayoutParams(0, -2, 1));
+            card.setOnClickListener(v -> filter.setText(title));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(157), dp(88));
+            params.rightMargin = dp(10);
+            cards.addView(card, params);
+        }
+        addInset(body, scroller, 14, 0, 9);
+    }
+
+    private void section(LinearLayout body, String title) {
+        addInset(body, label(title, 18, INK, true), 15, 12, 11);
+    }
+
+    private HorizontalScrollView horizontal() {
+        HorizontalScrollView scroller = new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        return scroller;
+    }
+
+    private void divider(LinearLayout parent) {
+        View line = new View(this);
+        line.setBackgroundColor(0xffdedce2);
+        parent.addView(line, new LinearLayout.LayoutParams(-1, 1));
+    }
+
+    private GradientDrawable outline(int fill, int radius) {
+        GradientDrawable background = shape(fill, radius);
+        background.setStroke(dp(1), 0xffd9d6de);
+        return background;
+    }
+
+    private View graphic(String name, int tint) {
+        int resource = switch (name) {
+            case "aadhaar" -> R.drawable.ref_aadhaar;
+            case "home" -> R.drawable.ref_home;
+            case "search" -> R.drawable.ref_search;
+            case "issued" -> R.drawable.ref_issued;
+            case "profile" -> screen == Screen.MENU || screen == Screen.SETTINGS
+                    ? R.drawable.ref_menu_account : R.drawable.ref_account;
+            case "folder" -> R.drawable.ref_menu_drive;
+            case "settings" -> R.drawable.ref_menu_settings;
+            case "qr" -> R.drawable.ref_menu_qr;
+            case "info" -> R.drawable.ref_menu_help;
+            case "consent" -> R.drawable.ref_consent;
+            case "emblem" -> R.drawable.india_emblem_dark;
+            case "abha" -> R.drawable.ref_abha;
+            case "nominee" -> R.drawable.ref_nominee;
+            case "activity" -> R.drawable.ref_activity;
+            case "drive_art" -> R.drawable.ref_drive;
+            default -> 0;
+        };
+        if (resource == 0) return new LockerIcon(this, name, tint);
+        ImageView icon = new ImageView(this);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setImageResource(resource);
+        if (resource == R.drawable.ref_home || resource == R.drawable.ref_account ||
+                resource == R.drawable.ref_search || resource == R.drawable.ref_issued ||
+                resource == R.drawable.ref_menu_account || resource == R.drawable.ref_menu_drive ||
+                resource == R.drawable.ref_menu_settings || resource == R.drawable.ref_menu_qr ||
+                resource == R.drawable.ref_menu_help) {
+            icon.setImageTintList(ColorStateList.valueOf(tint));
+        }
+        return icon;
+    }
+
+    private static String issuer(String type) {
+        return switch (type) {
+            case "Aadhaar Card" -> "Unique Identification Authority of India (UIDAI)";
+            case "Driving Licence", "Vehicle Registration" -> "Motor Vehicles Department";
+            case "PAN Card" -> "Income Tax Department";
+            case "Passport" -> "Ministry of External Affairs";
+            case "Voter ID" -> "Election Commission of India";
+            default -> type;
+        };
     }
 
     private String kind(String type) {

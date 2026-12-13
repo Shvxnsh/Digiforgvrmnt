@@ -58,6 +58,27 @@ final class LockerIcon extends View {
                 canvas.drawRoundRect(6, 10, 22, 24, 3, 3, paint);
                 canvas.drawLine(14, 15, 14, 19, paint);
             }
+            case "refresh" -> {
+                canvas.drawArc(5, 5, 23, 23, 15, 310, false, paint);
+                polyline(canvas, 22, 4, 22, 11, 15, 11);
+            }
+            case "share", "switch" -> {
+                canvas.drawCircle(6, 14, 2.8f, paint);
+                canvas.drawCircle(22, 6, 2.8f, paint);
+                canvas.drawCircle(22, 22, 2.8f, paint);
+                canvas.drawLine(9, 13, 19, 7, paint);
+                canvas.drawLine(9, 15, 19, 21, paint);
+            }
+            case "logout" -> {
+                polyline(canvas, 12, 5, 5, 5, 5, 23, 12, 23);
+                polyline(canvas, 10, 14, 24, 14, 19, 9);
+                canvas.drawLine(24, 14, 19, 19, paint);
+            }
+            case "phone" -> {
+                canvas.drawRoundRect(7, 3, 21, 25, 3, 3, paint);
+                canvas.drawCircle(14, 12, 2, paint);
+                canvas.drawLine(12, 21, 16, 21, paint);
+            }
             case "aadhaar" -> {
                 canvas.drawArc(5, 8, 23, 26, 180, 180, false, paint);
                 canvas.drawArc(8, 11, 20, 23, 180, 180, false, paint);
