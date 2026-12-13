@@ -5,6 +5,7 @@ import UIKit
 
 struct LockerViewer: View {
     @EnvironmentObject private var library: LockerLibrary
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let document: LockerDocument
     @State private var page = 0
     @State private var pdfPages = 0
@@ -18,8 +19,8 @@ struct LockerViewer: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                LockerHeader(document.name) {
-                    Button { profile = true } label: {
+                LockerHeader(document.name, titleAlignment: .leading) {
+                    Button { setProfile(true) } label: {
                         LockerAvatar(photo: library.portrait, name: library.profile.displayName,
                                      size: 39, ring: LockerStyle.ring, stroke: 2)
                             .frame(width: 48, height: 48)
@@ -29,7 +30,7 @@ struct LockerViewer: View {
                     if document.isPDF, let url = urls.first {
                         PDFPageView(url: url, page: $page, count: $pdfPages, reset: reset)
                     } else if urls.indices.contains(page) {
-                        ZoomPhoto(url: urls[page], reset: reset)
+                        ZoomPhoto(url: urls[page], reset: reset).id(urls[page])
                     } else {
                         Text("This page could not be opened.").foregroundStyle(.secondary)
                     }
@@ -37,7 +38,9 @@ struct LockerViewer: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.white, in: RoundedRectangle(cornerRadius: 8))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .padding(10)
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.07)))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
                 if count > 1 { pager }
                 actions
             }
@@ -46,32 +49,51 @@ struct LockerViewer: View {
             .allowsHitTesting(!profile)
 
             if profile {
-                LockerDocumentProfile(close: { profile = false })
+                LockerDocumentProfile(close: { setProfile(false) })
+                    .transition(.opacity.combined(with: .scale(scale: reduceMotion ? 1 : 0.98)))
                     .zIndex(1)
             }
         }
+        #if targetEnvironment(simulator)
+        .task {
+            if ProcessInfo.processInfo.environment["LOCKER_SMOKE_SCREEN"] == "portrait" {
+                setProfile(true)
+            }
+        }
+        #endif
         .alert(document.name, isPresented: $details) {
             Button("Close", role: .cancel) {}
         } message: {
-            Text("Source: Imported file" + (document.isAadhaar ? "\nNumber: \(document.subtitle)" : ""))
+            Text(document.sourceDetails)
         }
+    }
+
+    private func setProfile(_ visible: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) { profile = visible }
     }
 
     private var pager: some View {
         HStack {
-            Button { page -= 1 } label: {
+            Button { turnPage(-1) } label: {
                 Image(systemName: "chevron.left").frame(width: 48, height: 44)
             }.disabled(page == 0).accessibilityLabel("Previous page")
             Spacer()
             Text("\(page + 1) / \(count)").font(.subheadline).monospacedDigit()
                 .accessibilityLabel("Page \(page + 1) of \(count)")
             Spacer()
-            Button { page += 1 } label: {
+            Button { turnPage(1) } label: {
                 Image(systemName: "chevron.right").frame(width: 48, height: 44)
             }.disabled(page >= count - 1).accessibilityLabel("Next page")
         }
         .background(.white)
         .overlay(alignment: .top) { Divider() }
+    }
+
+    private func turnPage(_ direction: Int) {
+        let next = page + direction
+        guard (0..<count).contains(next) else { return }
+        page = next
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 
     private var actions: some View {
@@ -85,7 +107,7 @@ struct LockerViewer: View {
                     .frame(maxWidth: .infinity, minHeight: 53)
             }.accessibilityLabel("Share document")
             Button { reset += 1 } label: {
-                Image(systemName: "rectangle.inset.filled").font(.system(size: 22))
+                Image(systemName: "rectangle.expand.vertical").font(.system(size: 22))
                     .frame(maxWidth: .infinity, minHeight: 53)
             }.accessibilityLabel("Fit document to screen")
         }
@@ -126,7 +148,7 @@ private struct LockerDocumentProfile: View {
 
     private var panel: some View {
         VStack(spacing: 0) {
-            Color.white.frame(height: 70)
+            Color.white.frame(height: 68)
             VStack(spacing: 14) {
                 Text(library.profile.displayName)
                     .font(LockerStyle.font(24, .bold, relativeTo: .title2))
@@ -139,7 +161,7 @@ private struct LockerDocumentProfile: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 20).padding(.top, 82).padding(.bottom, 34)
+            .padding(.horizontal, 20).padding(.top, 85).padding(.bottom, 36)
             .background(LockerStyle.ice, in: RoundedRectangle(cornerRadius: 10))
         }
         .background(.white, in: RoundedRectangle(cornerRadius: 10))
@@ -213,6 +235,9 @@ private struct PDFPageView: UIViewRepresentable {
         view.displayDirection = .horizontal
         view.autoScales = true
         view.usePageViewController(true)
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.zoomPDF(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        view.addGestureRecognizer(doubleTap)
         context.coordinator.observer = NotificationCenter.default.addObserver(
             forName: .PDFViewPageChanged, object: view, queue: .main
         ) { [weak view, weak coordinator = context.coordinator] _ in
@@ -232,7 +257,11 @@ private struct PDFPageView: UIViewRepresentable {
         if coordinator.url != url {
             coordinator.url = url
             view.document = PDFDocument(url: url)
-            DispatchQueue.main.async { count = view.document?.pageCount ?? 0 }
+            let pageCount = view.document?.pageCount ?? 0
+            DispatchQueue.main.async {
+                guard coordinator.url == url else { return }
+                coordinator.owner.count = pageCount
+            }
         }
         if let pdf = view.document, let target = pdf.page(at: page), view.currentPage != target {
             view.go(to: target)
@@ -244,8 +273,17 @@ private struct PDFPageView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator {
+    final class Coordinator: NSObject {
         var owner: PDFPageView
+
+        @objc func zoomPDF(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view as? PDFView else { return }
+            let fitted = view.scaleFactorForSizeToFit
+            guard fitted.isFinite, fitted > 0 else { return }
+            view.maxScaleFactor = max(view.maxScaleFactor, fitted * 3)
+            view.scaleFactor = view.scaleFactor > fitted * 1.1 ? fitted : fitted * 2
+        }
+
         var observer: NSObjectProtocol?
         var url: URL?
         var reset = 0
@@ -267,6 +305,9 @@ private struct ZoomPhoto: UIViewRepresentable {
         view.delegate = context.coordinator
         view.showsHorizontalScrollIndicator = false
         view.showsVerticalScrollIndicator = false
+        let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.zoomPhoto(_:)))
+        doubleTap.numberOfTapsRequired = 2
+        view.addGestureRecognizer(doubleTap)
         let image = context.coordinator.image
         image.translatesAutoresizingMaskIntoConstraints = false
         image.contentMode = .scaleAspectFit
@@ -281,36 +322,53 @@ private struct ZoomPhoto: UIViewRepresentable {
             image.widthAnchor.constraint(equalTo: view.frameLayoutGuide.widthAnchor),
             image.heightAnchor.constraint(equalTo: view.frameLayoutGuide.heightAnchor)
         ])
+        context.coordinator.load = Task { [weak image] in
+            let decoded = await Task.detached(priority: .userInitiated) {
+                let options: [CFString: Any] = [
+                    kCGImageSourceCreateThumbnailFromImageAlways: true,
+                    kCGImageSourceCreateThumbnailWithTransform: true,
+                    kCGImageSourceThumbnailMaxPixelSize: 3200,
+                    kCGImageSourceShouldCacheImmediately: true
+                ]
+                guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
+                return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            }.value
+            guard !Task.isCancelled else { return }
+            image?.image = decoded.map { UIImage(cgImage: $0) } ?? UIImage(systemName: "exclamationmark.triangle")
+        }
         return view
     }
 
     func updateUIView(_ view: UIScrollView, context: Context) {
         let coordinator = context.coordinator
-        if coordinator.url != url {
-            coordinator.url = url
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: 3200
-            ]
-            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-               let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
-                coordinator.image.image = UIImage(cgImage: image)
-            } else {
-                coordinator.image.image = UIImage(systemName: "exclamationmark.triangle")
-            }
-            view.setZoomScale(1, animated: false)
-        }
         if coordinator.reset != reset {
             coordinator.reset = reset
             view.setZoomScale(1, animated: true)
         }
     }
 
+    static func dismantleUIView(_ view: UIScrollView, coordinator: Coordinator) {
+        coordinator.load?.cancel()
+    }
+
     final class Coordinator: NSObject, UIScrollViewDelegate {
         let image = UIImageView()
-        var url: URL?
+        var load: Task<Void, Never>?
         var reset = 0
+
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+
+        @objc func zoomPhoto(_ gesture: UITapGestureRecognizer) {
+            guard let view = gesture.view as? UIScrollView, image.image != nil else { return }
+            if view.zoomScale > 1.1 {
+                view.setZoomScale(1, animated: true)
+                return
+            }
+            let point = gesture.location(in: image)
+            let size = CGSize(width: view.bounds.width / 2, height: view.bounds.height / 2)
+            let rect = CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2,
+                              width: size.width, height: size.height)
+            view.zoom(to: rect, animated: true)
+        }
     }
 }

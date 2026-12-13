@@ -4,6 +4,8 @@ import SwiftUI
 @MainActor
 struct DigiLockerApp: App {
     @StateObject private var library = LockerLibrary()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var launching = true
 
     init() { LockerStyle.activateFonts() }
 
@@ -11,8 +13,21 @@ struct DigiLockerApp: App {
         WindowGroup {
             LockerRoot()
                 .environmentObject(library)
-                .preferredColorScheme(.light)
-                .task { await library.load() }
+                .overlay {
+                    if launching {
+                        LockerStyle.purple.ignoresSafeArea()
+                            .overlay {
+                                LockerArt(name: "brand_mark_white")
+                                    .frame(width: 70, height: 70)
+                            }
+                            .transition(.opacity)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .task {
+                    await library.load()
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { launching = false }
+                }
         }
     }
 }
@@ -31,7 +46,7 @@ enum LockerTab: String, CaseIterable {
 
 enum LockerRoute: Hashable {
     case profile, settings, editProfile, about
-    case document(UUID), addDocument, replace(UUID)
+    case document(UUID), addDocument, replace(UUID), editDocument(UUID)
 }
 
 struct LockerRoot: View {
@@ -41,6 +56,11 @@ struct LockerRoot: View {
     @State private var searchQuery = ""
     @State private var issuedQuery = ""
     @State private var unavailable = false
+
+    private var lightStatusBar: Bool {
+        if let route = path.last { return route == .profile }
+        return tab != .menu
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -70,15 +90,44 @@ struct LockerRoot: View {
             }
         }
         .tint(LockerStyle.purple)
+        .environment(\.colorScheme, .light)
+        .preferredColorScheme(lightStatusBar ? .dark : .light)
         .alert("Service unavailable", isPresented: $unavailable) {
-            Button("Close", role: .cancel) {}
-        } message: { Text("This beta uses on-device documents.") }
+            Button("OK", role: .cancel) {}
+        }
+        #if targetEnvironment(simulator)
+        .task { await openSmokeScreen() }
+        #endif
         .alert("DigiLocker", isPresented: Binding(
             get: { library.error != nil }, set: { if !$0 { library.error = nil } }
         )) {
             Button("Close", role: .cancel) { library.error = nil }
         } message: { Text(library.error ?? "") }
     }
+
+    #if targetEnvironment(simulator)
+    private func openSmokeScreen() async {
+        switch ProcessInfo.processInfo.environment["LOCKER_SMOKE_SCREEN"] {
+        case "search": tab = .search
+        case "issued": tab = .issued
+        case "menu": tab = .menu
+        case "profile": push(.profile)
+        case "about": push(.about)
+        case "unavailable": showUnavailable()
+        case "viewer", "portrait", "edit":
+            tab = .issued
+            for _ in 0..<60 {
+                if let document = library.documents.first {
+                    push(ProcessInfo.processInfo.environment["LOCKER_SMOKE_SCREEN"] == "edit"
+                         ? .editDocument(document.id) : .document(document.id))
+                    break
+                }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+        default: break
+        }
+    }
+    #endif
 
     private var tabBar: some View {
         HStack(spacing: 0) {
@@ -87,15 +136,15 @@ struct LockerRoot: View {
                     VStack(spacing: 4) {
                         if item == .home {
                             LockerArt(name: "brand_mark_white", tint: tab == item ? LockerStyle.accent : .black)
-                                .frame(width: 24, height: 24)
+                                .frame(width: 27, height: 26)
                         } else {
                             Image(systemName: item.symbol)
                                 .font(.system(size: 23, weight: .medium)).frame(height: 24)
                         }
-                        Text(item.rawValue).font(LockerStyle.font(10, .semibold))
+                        Text(item.rawValue).font(LockerStyle.font(11, .semibold))
                     }
                     .foregroundStyle(tab == item ? LockerStyle.accent : Color.black)
-                    .frame(maxWidth: .infinity, minHeight: 54)
+                    .frame(maxWidth: .infinity, minHeight: 56)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -103,7 +152,7 @@ struct LockerRoot: View {
             }
             Button(action: showUnavailable) {
                 Text("UMANG").font(LockerStyle.font(13, .bold)).foregroundStyle(.white)
-                    .frame(width: 73, height: 44)
+                    .frame(width: 70, height: 46)
                     .background(LockerStyle.orange, in: RoundedRectangle(cornerRadius: 11))
             }
             .buttonStyle(.plain)
@@ -130,10 +179,12 @@ struct LockerRoot: View {
             LockerAbout()
         case .addDocument:
             LockerImport(replacing: nil)
-        case .document(let id), .replace(let id):
+        case .document(let id), .replace(let id), .editDocument(let id):
             if let document = library.documents.first(where: { $0.id == id }) {
                 if case .replace = route {
                     LockerImport(replacing: document)
+                } else if case .editDocument = route {
+                    LockerImport(replacing: document, editsDetails: true)
                 } else {
                     LockerViewer(document: document)
                 }

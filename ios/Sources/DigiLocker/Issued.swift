@@ -66,8 +66,7 @@ private struct LockerDocumentRow: View {
     let showOptions: Bool
     @State private var details = false
     @State private var removal = false
-    @State private var editingNumber = false
-    @State private var lastFour = ""
+
 
     var body: some View {
         HStack(spacing: 0) {
@@ -76,6 +75,10 @@ private struct LockerDocumentRow: View {
                     IssuerArt(type: document.type).frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(document.name).font(LockerStyle.font(15, .semibold))
+                        if let number = document.maskedNumber, !document.lastFour.isEmpty {
+                            Text(number).font(LockerStyle.font(13)).foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                         Text(document.type.issuer).font(.subheadline).foregroundStyle(.secondary)
                             .lineLimit(2)
                     }
@@ -93,13 +96,8 @@ private struct LockerDocumentRow: View {
                     Button { open(.replace(document.id)) } label: {
                         Label("Replace", systemImage: "arrow.triangle.2.circlepath")
                     }
-                    if document.isAadhaar {
-                        Button {
-                            lastFour = document.lastFour
-                            editingNumber = true
-                        } label: {
-                            Label("Edit Aadhaar number", systemImage: "number")
-                        }
+                    Button { open(.editDocument(document.id)) } label: {
+                        Label("Edit details", systemImage: "square.and.pencil")
                     }
                     Button(role: .destructive) { removal = true } label: {
                         Label("Remove", systemImage: "trash")
@@ -113,17 +111,12 @@ private struct LockerDocumentRow: View {
         }
         .background(.white, in: RoundedRectangle(cornerRadius: 10))
         .alert(document.name, isPresented: $details) { Button("Close", role: .cancel) {} } message: {
-            Text("Source: Imported file" + (document.isAadhaar ? "\nNumber: \(document.subtitle)" : ""))
+            Text(document.sourceDetails)
         }
         .alert("Remove \(document.name)?", isPresented: $removal) {
             Button("Cancel", role: .cancel) {}
             Button("Remove", role: .destructive) { Task { await library.remove(document) } }
         } message: { Text("This removes the saved copy from this app.") }
-        .alert("Edit Aadhaar number", isPresented: $editingNumber) {
-            TextField("Last four digits", text: $lastFour).keyboardType(.numberPad)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") { Task { await library.editSuffix(document, value: lastFour) } }
-        } message: { Text("Enter only the last four digits, or clear the field.") }
     }
 }
 
@@ -131,6 +124,7 @@ struct LockerImport: View {
     @EnvironmentObject private var library: LockerLibrary
     @Environment(\.dismiss) private var dismiss
     let replacing: LockerDocument?
+    let editsDetails: Bool
     @State private var type: DocumentType
     @State private var name: String
     @State private var lastFour: String
@@ -140,8 +134,9 @@ struct LockerImport: View {
     @State private var saving = false
     @State private var importError: String?
 
-    init(replacing: LockerDocument?) {
+    init(replacing: LockerDocument?, editsDetails: Bool = false) {
         self.replacing = replacing
+        self.editsDetails = editsDetails
         _type = State(initialValue: replacing?.type ?? .aadhaar)
         _name = State(initialValue: replacing?.name ?? "")
         _lastFour = State(initialValue: replacing?.lastFour ?? "")
@@ -149,29 +144,41 @@ struct LockerImport: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LockerHeader(replacing == nil ? "Add document" : "Replace document")
+            LockerHeader(editsDetails ? "Edit details" : (replacing == nil ? "Add document" : "Replace document"))
             Form {
                 Section("Document details") {
                     Picker("Document type", selection: $type) {
                         ForEach(DocumentType.allCases) { item in Text(item.rawValue).tag(item) }
                     }
+                    .disabled(editsDetails)
+                    .onChange(of: type) { _ in lastFour = "" }
                     TextField("Document name (optional)", text: $name)
-                    if type == .aadhaar {
-                        TextField("Last four Aadhaar digits (optional)", text: $lastFour).keyboardType(.numberPad)
-                            .onChange(of: lastFour) { value in
-                                lastFour = String(value.filter { "0123456789".contains($0) }.prefix(4))
-                            }
+                    if let label = type.numberLabel {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(label).font(.subheadline)
+                            TextField(type == .pan ? "Last four characters" : "Last four digits", text: $lastFour)
+                                .accessibilityLabel("Last four characters of \(label)")
+                                .keyboardType(type == .pan ? .asciiCapable : .numberPad)
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                        }
                     }
                 }
                 Section {
-                    Button { showFiles = true } label: { Label("Choose files", systemImage: "folder") }
-                    Button {
-                        selection = []
-                        showPhotos = true
-                    } label: { Label("Choose photos", systemImage: "photo.on.rectangle") }
+                    if editsDetails {
+                        Button("Save details", action: saveDetails)
+                    } else {
+                        Button { showFiles = true } label: { Label("Choose files", systemImage: "folder") }
+                        Button {
+                            selection = []
+                            showPhotos = true
+                        } label: { Label("Choose photos", systemImage: "photo.on.rectangle") }
+                    }
                     if saving { ProgressView("Saving document") }
                 } footer: {
-                    Text("Choose one PDF or up to 12 photos, up to 30 MB total. The app saves the selection when it finishes importing.")
+                    if !editsDetails {
+                        Text("Choose one PDF or up to 12 photos, up to 30 MB total.")
+                    }
                 }
             }
         }
@@ -205,10 +212,22 @@ struct LockerImport: View {
                 saving = false
             }
         }
-        .alert("Couldn’t import document", isPresented: Binding(
+        .alert(editsDetails ? "Couldn’t save details" : "Couldn’t import document", isPresented: Binding(
             get: { importError != nil }, set: { if !$0 { importError = nil } }
         )) { Button("Close", role: .cancel) { importError = nil } } message: {
             Text(importError ?? "")
+        }
+    }
+
+    private func saveDetails() {
+        guard let replacing, !saving else { return }
+        saving = true
+        Task {
+            do {
+                try await library.editDetails(replacing, name: name, lastFour: lastFour)
+                dismiss()
+            } catch { importError = error.localizedDescription }
+            saving = false
         }
     }
 

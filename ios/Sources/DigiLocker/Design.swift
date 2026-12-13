@@ -27,7 +27,7 @@ enum LockerStyle {
             : weight == .semibold ? "Metropolis-SemiBold" : "Metropolis-Regular"
         return UIFont(name: name, size: size) != nil
             ? .custom(name, size: size, relativeTo: textStyle)
-            : .system(size: size, weight: weight)
+            : .system(size: UIFontMetrics.default.scaledValue(for: size), weight: weight)
     }
 }
 
@@ -50,9 +50,20 @@ struct LockerArt: View {
     var tint: Color?
     var fallback = "doc.text"
 
+    private static let cache = NSCache<NSString, UIImage>()
+
+    private func artwork() -> UIImage? {
+        guard !name.isEmpty else { return nil }
+        let key = name as NSString
+        if let cached = Self.cache.object(forKey: key) { return cached }
+        guard let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Artwork"),
+              let image = UIImage(contentsOfFile: url.path) else { return nil }
+        Self.cache.setObject(image, forKey: key)
+        return image
+    }
+
     var body: some View {
-        if let url = Bundle.module.url(forResource: name, withExtension: "png", subdirectory: "Artwork"),
-           let image = UIImage(contentsOfFile: url.path) {
+        if let image = artwork() {
             if let tint {
                 Image(uiImage: image).renderingMode(.template).resizable().scaledToFit().foregroundStyle(tint)
             } else {
@@ -118,22 +129,25 @@ struct LockerHeader<Trailing: View>: View {
     let title: String
     var color = Color.white
     var tint = LockerStyle.ink
+    let titleAlignment: Alignment
     let trailing: Trailing
 
     init(_ title: String, color: Color = .white, tint: Color = LockerStyle.ink,
-         @ViewBuilder trailing: () -> Trailing) {
+         titleAlignment: Alignment = .center, @ViewBuilder trailing: () -> Trailing) {
         self.title = title
         self.color = color
         self.tint = tint
+        self.titleAlignment = titleAlignment
         self.trailing = trailing()
     }
 
     var body: some View {
-        ZStack {
+        ZStack(alignment: titleAlignment) {
             Text(title)
                 .font(LockerStyle.font(18, .semibold, relativeTo: .headline))
                 .lineLimit(1)
-                .padding(.horizontal, 88)
+                .padding(.leading, titleAlignment == .leading ? 56 : 97)
+                .padding(.trailing, titleAlignment == .leading ? 62 : 97)
                 .accessibilityAddTraits(.isHeader)
             HStack {
                 Button { dismiss() } label: {

@@ -34,6 +34,24 @@ enum DocumentType: String, Codable, CaseIterable, Identifiable, Sendable {
         default: return nil
         }
     }
+    var numberLabel: String? {
+        switch self {
+        case .aadhaar: return "Aadhaar number"
+        case .licence: return "Driving Licence number"
+        case .pan: return "PAN number"
+        default: return nil
+        }
+    }
+
+    var numberMask: String {
+        switch self {
+        case .aadhaar: return "xxxxxxxx"
+        case .licence: return "xxxxxxxxxxx"
+        case .pan: return "xxxxxx"
+        default: return ""
+        }
+    }
+
     var order: Int { Self.allCases.firstIndex(of: self) ?? Self.allCases.count }
 }
 
@@ -41,15 +59,28 @@ struct LockerDocument: Codable, Identifiable, Sendable {
     let id: UUID
     let folder: UUID
     let type: DocumentType
-    let name: String
+    var name: String
     let filenames: [String]
     var lastFour: String
 
     var isPDF: Bool { filenames.first?.hasSuffix(".pdf") == true }
-    var isAadhaar: Bool { type == .aadhaar }
-    var subtitle: String {
-        if isAadhaar { return "xxxxxxxx" + (lastFour.isEmpty ? "xxxx" : lastFour) }
-        return isPDF ? "PDF document" : "Photo document"
+    var maskedNumber: String? {
+        guard type.numberLabel != nil else { return nil }
+        return type.numberMask + (lastFour.isEmpty ? "xxxx" : lastFour)
+    }
+
+    var subtitle: String { maskedNumber ?? (isPDF ? "PDF document" : "Photo document") }
+
+    var sourceDetails: String {
+        if let maskedNumber, !lastFour.isEmpty {
+            return "Source: Imported file\nNumber: \(maskedNumber)"
+        }
+        return "Source: Imported file"
+    }
+
+    static func cleanName(_ name: String, for type: DocumentType) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? type.rawValue : trimmed
     }
     func matches(_ query: String) -> Bool {
         let key = Self.normalize(query).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -98,7 +129,7 @@ enum LockerError: LocalizedError {
         case .fileCount: return "Choose one PDF or up to 12 photos."
         case .fileSize: return "Choose files totaling 30 MB or less."
         case .invalidFiles: return "Choose an unlocked PDF or readable JPEG or PNG photos."
-        case .lastFour: return "Enter exactly four digits or leave the field blank."
+        case .lastFour: return "Enter exactly four letters or digits as indicated, or leave the field blank."
         case .missingDocument: return "This document is no longer available."
         case .portrait: return "Couldn’t read that profile photo."
         }
@@ -179,7 +210,7 @@ actor LockerStorage {
     func save(_ sources: [ImportSource], as type: DocumentType, name: String,
               lastFour: String, replacing id: UUID?) throws -> [LockerDocument] {
         guard (1...Self.maximumPhotos).contains(sources.count) else { throw LockerError.fileCount }
-        if type == .aadhaar { try Self.checkSuffix(lastFour) }
+        let suffix = try Self.validateSuffix(lastFour, for: type)
         try prepare()
         var current = try documents()
         let existing = current.firstIndex { $0.id == id }
@@ -221,10 +252,9 @@ actor LockerStorage {
         }
 
         try manager.moveItem(at: staging, to: destination)
-        let cleanedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let document = LockerDocument(
-            id: id ?? UUID(), folder: folder, type: type, name: cleanedName.isEmpty ? type.rawValue : cleanedName,
-            filenames: filenames, lastFour: type == .aadhaar ? lastFour : ""
+            id: id ?? UUID(), folder: folder, type: type, name: LockerDocument.cleanName(name, for: type),
+            filenames: filenames, lastFour: suffix
         )
         var previousFolder: UUID?
         if let index = existing {
@@ -239,13 +269,13 @@ actor LockerStorage {
         return current
     }
 
-    func editSuffix(id: UUID, value: String) throws -> [LockerDocument] {
-        try Self.checkSuffix(value)
+    func editDetails(id: UUID, name: String, lastFour: String) throws -> [LockerDocument] {
         var current = try documents()
-        guard let index = current.firstIndex(where: { $0.id == id && $0.isAadhaar }) else {
-            throw LockerError.missingDocument
-        }
-        current[index].lastFour = value
+        guard let index = current.firstIndex(where: { $0.id == id }) else { throw LockerError.missingDocument }
+        let type = current[index].type
+        let suffix = try Self.validateSuffix(lastFour, for: type)
+        current[index].name = LockerDocument.cleanName(name, for: type)
+        current[index].lastFour = suffix
         try writeIndex(current)
         return current
     }
@@ -267,10 +297,15 @@ actor LockerStorage {
         try JSONEncoder().encode(value).write(to: indexURL, options: Self.protection)
     }
 
-    private static func checkSuffix(_ value: String) throws {
-        guard value.isEmpty || (value.utf8.count == 4 && value.utf8.allSatisfy { (48...57).contains($0) }) else {
-            throw LockerError.lastFour
+    private static func validateSuffix(_ value: String, for type: DocumentType) throws -> String {
+        guard type.numberLabel != nil else { return "" }
+        let suffix = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard !suffix.isEmpty else { return "" }
+        let valid = suffix.utf8.allSatisfy { byte in
+            (48...57).contains(byte) || (type == .pan && (65...90).contains(byte))
         }
+        guard suffix.utf8.count == 4 && valid else { throw LockerError.lastFour }
+        return suffix
     }
 
     private static func readFile(_ url: URL, limit: Int) throws -> Data {
@@ -361,9 +396,8 @@ final class LockerLibrary: ObservableObject {
         catch { self.error = error.localizedDescription }
     }
 
-    func editSuffix(_ document: LockerDocument, value: String) async {
-        do { documents = try await storage.editSuffix(id: document.id, value: value) }
-        catch { self.error = error.localizedDescription }
+    func editDetails(_ document: LockerDocument, name: String, lastFour: String) async throws {
+        documents = try await storage.editDetails(id: document.id, name: name, lastFour: lastFour)
     }
 
     func saveProfile(_ value: LockerProfile) async throws {

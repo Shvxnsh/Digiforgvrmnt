@@ -1,6 +1,7 @@
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
+import UIKit
 
 struct LockerMenu: View {
     @EnvironmentObject private var library: LockerLibrary
@@ -58,7 +59,7 @@ struct LockerMenu: View {
 }
 
 private var appVersion: String {
-    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.1.0"
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0"
 }
 
 struct LockerMenuRow: View {
@@ -81,7 +82,7 @@ struct LockerMenuRow: View {
                 Text(title).font(LockerStyle.font(16)).foregroundStyle(tint == .red ? .red : LockerStyle.ink)
                 Spacer(minLength: 0)
             }
-            .frame(minHeight: 53)
+            .frame(minHeight: 55)
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
@@ -91,6 +92,7 @@ struct LockerSettings: View {
     @EnvironmentObject private var library: LockerLibrary
     let open: (LockerRoute) -> Void
     @State private var pickedPhoto: PhotosPickerItem?
+    @State private var portraitDraft: PortraitDraft?
     @State private var removePhoto = false
     @State private var loading = false
 
@@ -133,10 +135,19 @@ struct LockerSettings: View {
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self),
                           data.count <= LockerStorage.maximumBytes else { throw LockerError.portrait }
-                    await library.savePortrait(data)
+                    let preview = await Task.detached(priority: .userInitiated) {
+                        LockerStorage.jpeg(data, maxDimension: 1600)
+                    }.value
+                    guard let preview, let image = UIImage(data: preview) else { throw LockerError.portrait }
+                    portraitDraft = PortraitDraft(image: image)
                 } catch { library.error = error.localizedDescription }
                 pickedPhoto = nil
                 loading = false
+            }
+        }
+        .sheet(item: $portraitDraft) { draft in
+            PortraitCrop(image: draft.image) { data in
+                Task { await library.savePortrait(data) }
             }
         }
         .alert("Remove profile photo?", isPresented: $removePhoto) {
@@ -145,6 +156,94 @@ struct LockerSettings: View {
         }
     }
 }
+
+private struct PortraitDraft: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+private struct PortraitCrop: View {
+    @Environment(\.dismiss) private var dismiss
+    let image: UIImage
+    let save: (Data) -> Void
+    @State private var x: CGFloat = 0
+    @State private var y: CGFloat = 0
+    @State private var zoom: CGFloat = 1
+    @GestureState private var drag: CGSize = .zero
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 22) {
+                    GeometryReader { geometry in
+                        let size = geometry.size.width
+                        let crop = imageRect(size, drag: drag)
+                        Image(uiImage: image)
+                            .resizable()
+                            .frame(width: crop.width, height: crop.height)
+                            .position(x: crop.midX, y: crop.midY)
+                            .frame(width: size, height: size)
+                            .clipShape(Circle())
+                            .overlay(Circle().strokeBorder(LockerStyle.purple.opacity(0.35), lineWidth: 2))
+                            .contentShape(Circle())
+                            .gesture(
+                                DragGesture()
+                                    .updating($drag) { value, state, _ in state = value.translation }
+                                    .onEnded { value in
+                                        let final = imageRect(size, drag: value.translation)
+                                        x = final.midX / size - 0.5
+                                        y = final.midY / size - 0.5
+                                    }
+                            )
+                            .accessibilityHidden(true)
+                    }
+                    .aspectRatio(1, contentMode: .fit)
+                    .frame(maxWidth: 280)
+                    LabeledContent("Zoom") { Slider(value: $zoom, in: 1...3).accessibilityLabel("Zoom") }
+                    Button("Center photo") {
+                        x = 0
+                        y = 0
+                        zoom = 1
+                    }
+                }
+                .padding(24)
+            }
+            .navigationTitle("Crop profile photo")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Use Photo") {
+                        let size: CGFloat = 800
+                        let format = UIGraphicsImageRendererFormat()
+                        format.scale = 1
+                        format.opaque = true
+                        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
+                        let rect = imageRect(size)
+                        let data = renderer.jpegData(withCompressionQuality: 0.9) { context in
+                            UIColor.white.setFill()
+                            context.fill(CGRect(x: 0, y: 0, width: size, height: size))
+                            image.draw(in: rect)
+                        }
+                        save(data)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .preferredColorScheme(.light)
+    }
+
+    private func imageRect(_ side: CGFloat, drag: CGSize = .zero) -> CGRect {
+        let scale = side / min(image.size.width, image.size.height) * zoom
+        let w = image.size.width * scale
+        let h = image.size.height * scale
+        let dx = min(max(x * side + drag.width, (side - w) / 2), (w - side) / 2)
+        let dy = min(max(y * side + drag.height, (side - h) / 2), (h - side) / 2)
+        return CGRect(x: (side - w) / 2 + dx, y: (side - h) / 2 + dy, width: w, height: h)
+    }
+}
+
 
 struct LockerEditProfile: View {
     @EnvironmentObject private var library: LockerLibrary
@@ -210,8 +309,8 @@ struct LockerProfileScreen: View {
             }
             ScrollView {
                 VStack(spacing: 13) {
-                    LockerAvatar(photo: library.portrait, name: library.profile.displayName, size: 156, stroke: 9)
-                        .padding(.top, 30)
+                    LockerAvatar(photo: library.portrait, name: library.profile.displayName, size: 160, stroke: 9)
+                        .padding(.top, 34)
                         .frame(maxWidth: .infinity)
                         .background(alignment: .top) { LockerCurve().fill(LockerStyle.purple).frame(height: 153) }
                     Text(library.profile.displayName).font(LockerStyle.font(24, .bold, relativeTo: .title2))
@@ -262,8 +361,8 @@ struct LockerProfileScreen: View {
     private func quickLink(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(LockerStyle.font(12, .semibold))
-                .padding(.horizontal, 13).frame(minHeight: 41)
+                .font(LockerStyle.font(13, .semibold))
+                .padding(.horizontal, 15).frame(minHeight: 44)
                 .overlay(Capsule().strokeBorder(.black.opacity(0.24)))
         }.buttonStyle(.plain)
     }
