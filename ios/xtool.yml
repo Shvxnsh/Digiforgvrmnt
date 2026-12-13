@@ -1,0 +1,4 @@
+version: 1
+bundleID: in.govprototype.digilocker.ios
+infoPath: App-Info.plist
+iconPath: AppIcon.png

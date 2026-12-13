@@ -1,0 +1,39 @@
+name: iPhone unsigned build
+
+on:
+  push:
+    branches: [codex/ios-iphone13-build]
+    paths:
+      - ios/**
+      - .github/workflows/ios-build-check.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile against the iOS SDK
+        run: |
+          xcodebuild -version
+          xcrun swift --version
+          xcrun swift build \
+            --triple arm64-apple-ios16.0 \
+            --sdk "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            --target DigiLocker
+      - name: Package device IPA for signing
+        run: |
+          brew install xtool-org/tap/xtool
+          xtool dev build --ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DigiLocker-iOS-unsigned
+          path: ios/xtool/*.ipa
+          if-no-files-found: error
