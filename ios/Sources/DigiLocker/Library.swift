@@ -63,6 +63,7 @@ struct LockerDocument: Codable, Identifiable, Sendable {
     var name: String
     let filenames: [String]
     var lastFour: String
+    var fullNumber: String? = nil
 
     var isPDF: Bool { filenames.first?.hasSuffix(".pdf") == true }
     var maskedNumber: String? {
@@ -70,11 +71,15 @@ struct LockerDocument: Codable, Identifiable, Sendable {
         return type.numberMask + (lastFour.isEmpty ? "xxxx" : lastFour)
     }
 
-    var subtitle: String { maskedNumber ?? (isPDF ? "PDF document" : "Photo document") }
+    var displayNumber: String? {
+        fullNumber ?? (lastFour.isEmpty ? nil : maskedNumber)
+    }
+
+    var subtitle: String { displayNumber ?? maskedNumber ?? (isPDF ? "PDF document" : "Photo document") }
 
     var sourceDetails: String {
-        if let maskedNumber, !lastFour.isEmpty {
-            return "Source: Imported file\nNumber: \(maskedNumber)"
+        if let displayNumber {
+            return "Source: Imported file\nNumber: \(displayNumber)"
         }
         return "Source: Imported file"
     }
@@ -124,13 +129,15 @@ struct LockerProfile: Codable, Sendable {
 }
 
 enum LockerError: LocalizedError {
-    case fileCount, fileSize, invalidFiles, lastFour, missingDocument, portrait
+    case fileCount, fileSize, invalidFiles, lastFour, invalidPAN, invalidLicence, missingDocument, portrait
     var errorDescription: String? {
         switch self {
         case .fileCount: return "Choose one PDF or up to 12 photos."
         case .fileSize: return "Choose files totaling 30 MB or less."
         case .invalidFiles: return "Choose an unlocked PDF or readable JPEG or PNG photos."
         case .lastFour: return "Enter exactly four letters or digits as indicated, or leave the field blank."
+        case .invalidPAN: return "Enter five letters, four digits, then one letter, or leave PAN blank."
+        case .invalidLicence: return "Enter the licence number using letters, digits, spaces or hyphens."
         case .missingDocument: return "This document is no longer available."
         case .portrait: return "Couldn’t read that profile photo."
         }
@@ -209,9 +216,9 @@ actor LockerStorage {
     }
 
     func save(_ sources: [ImportSource], as type: DocumentType, name: String,
-              lastFour: String, replacing id: UUID?) throws -> [LockerDocument] {
+              number: String, replacing id: UUID?) throws -> [LockerDocument] {
         guard (1...Self.maximumPhotos).contains(sources.count) else { throw LockerError.fileCount }
-        let suffix = try Self.validateSuffix(lastFour, for: type)
+        let normalized = try Self.validateNumber(number, for: type)
         try prepare()
         var current = try documents()
         let existing = current.firstIndex { $0.id == id }
@@ -255,7 +262,7 @@ actor LockerStorage {
         try manager.moveItem(at: staging, to: destination)
         let document = LockerDocument(
             id: id ?? UUID(), folder: folder, type: type, name: LockerDocument.cleanName(name, for: type),
-            filenames: filenames, lastFour: suffix
+            filenames: filenames, lastFour: normalized.suffix, fullNumber: normalized.full
         )
         var previousFolder: UUID?
         if let index = existing {
@@ -270,13 +277,14 @@ actor LockerStorage {
         return current
     }
 
-    func editDetails(id: UUID, name: String, lastFour: String) throws -> [LockerDocument] {
+    func editDetails(id: UUID, name: String, number: String) throws -> [LockerDocument] {
         var current = try documents()
         guard let index = current.firstIndex(where: { $0.id == id }) else { throw LockerError.missingDocument }
         let type = current[index].type
-        let suffix = try Self.validateSuffix(lastFour, for: type)
+        let normalized = try Self.validateNumber(number, for: type)
         current[index].name = LockerDocument.cleanName(name, for: type)
-        current[index].lastFour = suffix
+        current[index].lastFour = normalized.suffix
+        current[index].fullNumber = normalized.full
         try writeIndex(current)
         return current
     }
@@ -298,15 +306,30 @@ actor LockerStorage {
         try JSONEncoder().encode(value).write(to: indexURL, options: Self.protection)
     }
 
-    private static func validateSuffix(_ value: String, for type: DocumentType) throws -> String {
-        guard type.numberLabel != nil else { return "" }
-        let suffix = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard !suffix.isEmpty else { return "" }
-        let valid = suffix.utf8.allSatisfy { byte in
+    private static func validateNumber(_ value: String, for type: DocumentType) throws -> (suffix: String, full: String?) {
+        let number = value.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard type.numberLabel != nil, !number.isEmpty else { return ("", nil) }
+        if number.utf8.count == 4, number.utf8.allSatisfy({ byte in
             (48...57).contains(byte) || (type == .pan && (65...90).contains(byte))
+        }) {
+            return (number, nil)
         }
-        guard suffix.utf8.count == 4 && valid else { throw LockerError.lastFour }
-        return suffix
+        switch type {
+        case .pan:
+            guard number.range(of: #"\A[A-Z]{5}[0-9]{4}[A-Z]\z"#, options: .regularExpression) != nil else {
+                throw LockerError.invalidPAN
+            }
+            return (String(number.suffix(4)), number)
+        case .licence:
+            let compact = number.filter { $0 != " " && $0 != "-" }
+            guard number.utf8.count <= 24,
+                  number.range(of: #"\A[A-Z0-9]+(?:[ -][A-Z0-9]+)*\z"#, options: .regularExpression) != nil,
+                  (5...20).contains(compact.utf8.count) else { throw LockerError.invalidLicence }
+            let suffix = compact.suffix(4)
+            return (suffix.utf8.allSatisfy { (48...57).contains($0) } ? String(suffix) : "", number)
+        default:
+            throw LockerError.lastFour
+        }
     }
 
     private static func readFile(_ url: URL, limit: Int) throws -> Data {
@@ -388,8 +411,8 @@ final class LockerLibrary: ObservableObject {
     }
 
     func save(_ sources: [ImportSource], as type: DocumentType, name: String,
-              lastFour: String, replacing id: UUID?) async throws {
-        documents = try await storage.save(sources, as: type, name: name, lastFour: lastFour, replacing: id)
+              number: String, replacing id: UUID?) async throws {
+        documents = try await storage.save(sources, as: type, name: name, number: number, replacing: id)
     }
 
     func remove(_ document: LockerDocument) async {
@@ -397,8 +420,8 @@ final class LockerLibrary: ObservableObject {
         catch { self.error = error.localizedDescription }
     }
 
-    func editDetails(_ document: LockerDocument, name: String, lastFour: String) async throws {
-        documents = try await storage.editDetails(id: document.id, name: name, lastFour: lastFour)
+    func editDetails(_ document: LockerDocument, name: String, number: String) async throws {
+        documents = try await storage.editDetails(id: document.id, name: name, number: number)
     }
 
     func saveProfile(_ value: LockerProfile) async throws {
@@ -478,7 +501,7 @@ extension LockerStorage {
             guard ids.insert(record.id).inserted else { continue }
             guard (1...Self.maximumPhotos).contains(entry.pages.count),
                   entry.pages.reduce(0, { $0 + $1.count }) <= Self.maximumBytes else { throw BackupError.invalid }
-            let suffix = try Self.validateSuffix(record.lastFour, for: record.type)
+            let normalized = try Self.validateNumber(record.fullNumber ?? record.lastFour, for: record.type)
             let folder = UUID()
             let directory = root.appendingPathComponent(folder.uuidString)
             try manager.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -491,7 +514,7 @@ extension LockerStorage {
                 filenames.append(filename)
             }
             current.append(LockerDocument(id: record.id, folder: folder, type: record.type, name: record.name,
-                                          filenames: filenames, lastFour: suffix))
+                                          filenames: filenames, lastFour: normalized.suffix, fullNumber: normalized.full))
         }
         if !created.isEmpty { try writeIndex(current) }
         committed = true

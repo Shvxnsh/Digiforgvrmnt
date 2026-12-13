@@ -3,29 +3,88 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct LockerIssued: View {
+    @EnvironmentObject private var library: LockerLibrary
     @Binding var query: String
     let open: (LockerRoute) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            Text("Issued Documents").font(LockerStyle.font(18, .bold, relativeTo: .headline))
-                .foregroundStyle(.white).frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
-                .padding(.horizontal, 18).background(LockerStyle.purple)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                LockerWordmark()
+                Spacer()
+                Button {
+                    Task { await library.load() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 44, height: 46)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.white)
+                .accessibilityLabel("Refresh documents")
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 12)
+            .background(LockerStyle.purple)
+
             ScrollView {
-                VStack(spacing: 10) {
-                    LockerSearchBar(placeholder: "Search Issued Documents", query: $query)
-                    Button { open(.addDocument) } label: {
-                        Label("Add document", systemImage: "plus")
-                            .font(LockerStyle.font(14, .semibold))
-                            .frame(maxWidth: .infinity, minHeight: 44).foregroundStyle(.white)
-                            .background(LockerStyle.accent, in: Capsule())
-                    }.buttonStyle(.plain)
+                VStack(spacing: 14) {
+                    heading
+                    ViewThatFits(in: .horizontal) {
+                        HStack { countLabel; Spacer(minLength: 8); addButton }
+                        VStack(alignment: .leading, spacing: 4) { countLabel; addButton }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 18)
                     LockerDocumentResults(query: query, open: open, showOptions: true)
-                }.padding(16)
-            }.scrollDismissesKeyboard(.interactively)
+                        .padding(.horizontal, 10)
+                        .padding(.bottom, 12)
+                }
+            }
+            .scrollDismissesKeyboard(.interactively)
         }
         .background(LockerStyle.surface)
+    }
+
+    private var heading: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Text("Issued Documents").font(LockerStyle.font(23, .bold, relativeTo: .title2))
+                .foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+            Text("View and manage your saved documents.")
+                .font(LockerStyle.font(14)).foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+            LockerSearchBar(placeholder: "Search for Documents", query: $query)
+                .shadow(color: .black.opacity(0.16), radius: 5, y: 3)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+        .background {
+            LockerCurve().fill(LockerStyle.purple)
+            Image(systemName: "text.bubble")
+                .font(.system(size: 72, weight: .light))
+                .foregroundStyle(.white.opacity(0.14))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .padding(.trailing, 10)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private var countLabel: some View {
+        Text("My Issued Documents (\(library.documents.count))")
+            .font(LockerStyle.font(14, .bold))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private var addButton: some View {
+        Button { open(.addDocument) } label: {
+            Label("Add document", systemImage: "plus")
+                .font(LockerStyle.font(12, .semibold))
+                .padding(.horizontal, 11)
+                .frame(minHeight: 44)
+                .foregroundStyle(LockerStyle.purple)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -75,7 +134,7 @@ private struct LockerDocumentRow: View {
                     IssuerArt(type: document.type).frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(document.name).font(LockerStyle.font(15, .semibold))
-                        if let number = document.maskedNumber, !document.lastFour.isEmpty {
+                        if let number = document.displayNumber {
                             Text(number).font(LockerStyle.font(13)).foregroundStyle(.secondary)
                                 .monospacedDigit()
                         }
@@ -110,6 +169,7 @@ private struct LockerDocumentRow: View {
             }
         }
         .background(.white, in: RoundedRectangle(cornerRadius: 10))
+        .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
         .alert(document.name, isPresented: $details) { Button("Close", role: .cancel) {} } message: {
             Text(document.sourceDetails)
         }
@@ -127,7 +187,7 @@ struct LockerImport: View {
     let editsDetails: Bool
     @State private var type: DocumentType
     @State private var name: String
-    @State private var lastFour: String
+    @State private var number: String
     @State private var showFiles = false
     @State private var showPhotos = false
     @State private var selection: [PhotosPickerItem] = []
@@ -139,7 +199,7 @@ struct LockerImport: View {
         self.editsDetails = editsDetails
         _type = State(initialValue: replacing?.type ?? .aadhaar)
         _name = State(initialValue: replacing?.name ?? "")
-        _lastFour = State(initialValue: replacing?.lastFour ?? "")
+        _number = State(initialValue: replacing?.fullNumber ?? replacing?.lastFour ?? "")
     }
 
     var body: some View {
@@ -155,14 +215,14 @@ struct LockerImport: View {
                         ForEach(DocumentType.allCases) { item in Text(item.rawValue).tag(item) }
                     }
                     .disabled(editsDetails)
-                    .onChange(of: type) { _ in lastFour = "" }
+                    .onChange(of: type) { _ in number = "" }
                     TextField("Document name (optional)", text: $name)
                     if let label = type.numberLabel {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(label).font(.subheadline)
-                            TextField(type == .pan ? "Last four characters" : "Last four digits", text: $lastFour)
-                                .accessibilityLabel("Last four characters of \(label)")
-                                .keyboardType(type == .pan ? .asciiCapable : .numberPad)
+                            TextField(type == .aadhaar ? "Last four digits" : "Enter number (optional)", text: $number)
+                                .accessibilityLabel(label)
+                                .keyboardType(type == .aadhaar ? .numberPad : .asciiCapable)
                                 .textInputAutocapitalization(.characters)
                                 .autocorrectionDisabled()
                         }
@@ -227,7 +287,7 @@ struct LockerImport: View {
         saving = true
         Task {
             do {
-                try await library.editDetails(replacing, name: name, lastFour: lastFour)
+                try await library.editDetails(replacing, name: name, number: number)
                 dismiss()
             } catch { importError = error.localizedDescription }
             saving = false
@@ -245,7 +305,7 @@ struct LockerImport: View {
     }
 
     private func save(_ sources: [ImportSource]) async throws {
-        try await library.save(sources, as: type, name: name, lastFour: lastFour, replacing: replacing?.id)
+        try await library.save(sources, as: type, name: name, number: number, replacing: replacing?.id)
         dismiss()
     }
 }

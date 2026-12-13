@@ -35,27 +35,27 @@ final class LockerStorageTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = LockerStorage(root: root)
         let source = ImportSource.photo(samplePhoto())
-        let pan = try await storage.save([source], as: .pan, name: "", lastFour: "123a", replacing: nil)
+        let pan = try await storage.save([source], as: .pan, name: "", number: "123a", replacing: nil)
         let saved = try XCTUnwrap(pan.first)
         XCTAssertEqual(saved.maskedNumber, "xxxxxx123A")
         XCTAssertTrue(saved.sourceDetails.contains("Imported file"))
         let file = root.appendingPathComponent(saved.folder.uuidString).appendingPathComponent("1.jpg")
         let original = try Data(contentsOf: file)
-        let details = try await storage.editDetails(id: saved.id, name: "  Sample PAN  ", lastFour: "")
+        let details = try await storage.editDetails(id: saved.id, name: "  Sample PAN  ", number: "")
         XCTAssertEqual(details.first?.name, "Sample PAN")
         XCTAssertEqual(details.first?.lastFour, "")
         XCTAssertEqual(details.first?.folder, saved.folder)
         XCTAssertEqual(try Data(contentsOf: file), original)
 
-        let licence = try await storage.save([source, source], as: .licence, name: "", lastFour: "4321", replacing: nil)
+        let licence = try await storage.save([source, source], as: .licence, name: "", number: "4321", replacing: nil)
         XCTAssertEqual(licence.first?.maskedNumber, "xxxxxxxxxxx4321")
         XCTAssertEqual(licence.first?.filenames, ["1.jpg", "2.jpg"])
         let reopened = try await LockerStorage(root: root).restoreDocuments()
         XCTAssertEqual(reopened.first?.lastFour, "4321")
         do {
-            _ = try await storage.editDetails(id: try XCTUnwrap(licence.first?.id), name: "Bad edit", lastFour: "123A")
+            _ = try await storage.editDetails(id: try XCTUnwrap(licence.first?.id), name: "Bad edit", number: "123A")
             XCTFail("A Driving Licence suffix must contain four digits")
-        } catch LockerError.lastFour {}
+        } catch LockerError.invalidLicence {}
         let afterFailure = try await storage.documents()
         XCTAssertEqual(afterFailure.first?.name, DocumentType.licence.rawValue)
         XCTAssertEqual(afterFailure.first?.lastFour, "4321")
@@ -74,18 +74,18 @@ final class LockerStorageTests: XCTestCase {
                 context.cgContext.fill(CGRect(x: 10, y: 10, width: 20, height: 20))
             }
         }
-        let rows = try await storage.save([.file(pdfURL)], as: .aadhaar, name: "", lastFour: "0012", replacing: nil)
+        let rows = try await storage.save([.file(pdfURL)], as: .aadhaar, name: "", number: "0012", replacing: nil)
         let first = try XCTUnwrap(rows.first)
         XCTAssertTrue(first.isPDF)
         do {
             _ = try await storage.save([.file(pdfURL), .photo(samplePhoto())], as: .aadhaar,
-                                       name: "", lastFour: "", replacing: first.id)
+                                       name: "", number: "", replacing: first.id)
             XCTFail("A PDF cannot be combined with photos")
         } catch LockerError.invalidFiles {}
         let unchanged = try await storage.documents()
         XCTAssertEqual(unchanged.first?.folder, first.folder)
         let replaced = try await storage.save([.photo(samplePhoto())], as: .aadhaar, name: "",
-                                               lastFour: "0009", replacing: first.id)
+                                               number: "0009", replacing: first.id)
         XCTAssertEqual(replaced.first?.id, first.id)
         XCTAssertEqual(replaced.first?.isPDF, false)
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent(first.folder.uuidString).path))
@@ -98,7 +98,7 @@ final class LockerStorageTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = LockerStorage(root: root)
         let original = try await storage.save([.photo(samplePhoto())], as: .pan, name: "Test",
-                                              lastFour: "123A", replacing: nil)
+                                              number: "ABCDE1234F", replacing: nil)
         let (data, key) = try await storage.makeBackup()
         let url = root.appendingPathComponent("test.locker")
         try data.write(to: url)
@@ -113,10 +113,24 @@ final class LockerStorageTests: XCTestCase {
         XCTAssertEqual(restored, 1)
         XCTAssertEqual(duplicates, 0)
         XCTAssertEqual(records.first?.id, original.first?.id)
-        XCTAssertEqual(records.first?.lastFour, "123A")
+        XCTAssertEqual(records.first?.lastFour, "234F")
+        XCTAssertEqual(records.first?.displayNumber, "ABCDE1234F")
         let record = try XCTUnwrap(records.first)
         let file = root.appendingPathComponent(record.folder.uuidString).appendingPathComponent("1.jpg")
         XCTAssertNotNil(UIImage(contentsOfFile: file.path))
+    }
+
+    func testFullLicenceFormatAndClearing() async throws {
+        let root = try newRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = LockerStorage(root: root)
+        let records = try await storage.save([.photo(samplePhoto())], as: .licence, name: "",
+                                             number: "mh-01 2026 0000001", replacing: nil)
+        let licence = try XCTUnwrap(records.first)
+        XCTAssertEqual(licence.displayNumber, "MH-01 2026 0000001")
+        let updated = try await storage.editDetails(id: licence.id, name: licence.name, number: "")
+        XCTAssertNil(updated.first?.displayNumber)
+        XCTAssertEqual(updated.first?.folder, licence.folder)
     }
 
     private func newRoot() throws -> URL {

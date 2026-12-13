@@ -14,23 +14,23 @@ struct LockerHome: View {
     @State private var banner = 0
     @State private var pauseBanners = false
 
-    private let documentInset: CGFloat = 19
+    private let documentInset: CGFloat = 20
     private let bannerTimer = Timer.publish(every: 6, on: .main, in: .common).autoconnect()
 
     private let utilities: [(String, String, String?)] = [
-        ("Authenticator", "lock.shield", "ref_phone"), ("Drive", "folder.fill", "ref_drive"),
+        ("Authenticator", "lock.shield", "utility_auth"), ("Drive", "folder.fill", "utility_drive"),
         ("Verifiable Credential", "person.text.rectangle", "ref_credential"),
         ("Govt. Employee", "building.columns", "india_emblem_dark"),
-        ("Nominee", "person.2", "ref_nominee"), ("My Consent", "checkmark.shield", nil),
-        ("My Activity", "waveform.path.ecg", "ref_activity"), ("Scan QR", "qrcode.viewfinder", nil),
-        ("UMANG", "hand.tap", nil), ("ABHA", "cross.circle", "ref_abha")
+        ("Nominee", "person.2", "ref_nominee"), ("My Consent", "checkmark.shield", "utility_consent"),
+        ("My Activity", "waveform.path.ecg", "ref_activity"), ("Scan QR", "qrcode.viewfinder", "utility_scan"),
+        ("UMANG", "hand.tap", "utility_umang"), ("ABHA", "cross.circle", "ref_abha")
     ]
 
     var body: some View {
         VStack(spacing: 0) {
             LockerWordmark()
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 23)
                 .background(LockerStyle.purple)
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -56,18 +56,18 @@ struct LockerHome: View {
         VStack(alignment: .leading, spacing: 17) {
             HStack(alignment: .center) {
                 Text("Welcome, \(library.profile.displayName)")
-                    .font(LockerStyle.font(25, .bold, relativeTo: .title2))
+                    .font(LockerStyle.font(24, .bold, relativeTo: .title2))
                     .lineSpacing(1)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 12)
                 Button { open(.profile) } label: {
-                    LockerAvatar(photo: library.portrait, name: library.profile.displayName, size: 51)
+                    LockerAvatar(photo: library.portrait, name: library.profile.displayName, size: 50, stroke: 2)
                 }
                 .buttonStyle(.plain).accessibilityLabel("My Profile")
             }
             .padding(.horizontal, 20)
-            Text("Access your identity cards and documents in one place.")
+            Text("Access your saved documents and credentials in one place.")
                 .font(LockerStyle.font(14)).padding(.horizontal, 20)
             HStack {
                 LockerHeading(title: "Issued Document")
@@ -129,16 +129,16 @@ struct LockerHome: View {
         VStack(spacing: 1) {
             TabView(selection: $banner) {
                 bannerCard("Your Credentials Wallet", description: "All your identity cards in one place",
-                           action: "View All Credentials", symbol: "person.text.rectangle",
+                           action: "View All Credentials",
                            background: LockerStyle.lavender, accent: LockerStyle.accent, tap: selectIssued)
                     .tag(0)
                 bannerCard("Access UMANG in DigiLocker", description: "Your one-stop destination for government services.",
-                           action: "Access UMANG", symbol: "hand.tap",
+                           action: "Access UMANG",
                            background: .white, accent: LockerStyle.orange, tap: unavailable)
                     .tag(1)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
-            .frame(height: textSize.isAccessibilitySize ? 232 : 140)
+            .frame(height: textSize.isAccessibilitySize ? 232 : 146)
             HStack(spacing: 0) {
                 ForEach(0..<2) { index in
                     Button {
@@ -169,7 +169,7 @@ struct LockerHome: View {
         }
     }
 
-    private func bannerCard(_ title: String, description: String, action: String, symbol: String,
+    private func bannerCard(_ title: String, description: String, action: String,
                             background: Color, accent: Color, tap: @escaping () -> Void) -> some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
@@ -180,8 +180,18 @@ struct LockerHome: View {
             }
             Spacer(minLength: 0)
             if !textSize.isAccessibilitySize {
-                Image(systemName: symbol).font(.system(size: 44, weight: .medium))
-                    .foregroundStyle(accent).accessibilityHidden(true)
+                if accent == LockerStyle.orange {
+                    LockerArt(name: "promo_umang").frame(width: 125, height: 115)
+                        .accessibilityHidden(true)
+                } else {
+                    Image(systemName: "person.text.rectangle.fill")
+                        .font(.system(size: 39, weight: .medium))
+                        .foregroundStyle(.white)
+                        .frame(width: 91, height: 84)
+                        .background(LockerStyle.accent, in: RoundedRectangle(cornerRadius: 8))
+                        .shadow(color: LockerStyle.accent.opacity(0.30), radius: 0, x: 3, y: 5)
+                        .accessibilityHidden(true)
+                }
             }
         }
         .padding(14)
@@ -255,10 +265,10 @@ private struct LockerDocumentCard: View {
                 Spacer(minLength: 0)
             }
             Spacer(minLength: 0)
-            Text(document.type.issuer).font(LockerStyle.font(12)).multilineTextAlignment(.center)
+            Text(document.type.issuer).font(LockerStyle.font(13)).multilineTextAlignment(.center)
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
-        .padding(16)
+        .padding(.horizontal, 16).padding(.vertical, 18)
         .frame(width: 261, height: textSize.isAccessibilitySize ? 210 : 161)
         .background(.white)
         .overlay(alignment: .bottomTrailing) {
@@ -282,23 +292,23 @@ struct LockerSearch: View {
         VStack(spacing: 0) {
             LockerWordmark()
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 23)
                 .background(LockerStyle.purple)
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    Text("Find your documents in DigiLocker")
+                    Text("Find your documents\nin DigiLocker")
                         .font(LockerStyle.font(27, .bold, relativeTo: .title))
                         .lineSpacing(3)
                         .accessibilityAddTraits(.isHeader)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 20)
-                        .padding(.top, 16)
-                        .padding(.bottom, 33)
+                        .padding(.top, 20)
+                        .padding(.bottom, 36)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background {
                             LockerCurve().fill(LockerStyle.purple)
-                            Image(systemName: "doc.on.doc")
+                            Image(systemName: "text.bubble")
                                 .font(.system(size: 82, weight: .light))
                                 .foregroundStyle(.white.opacity(0.14))
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
@@ -314,7 +324,9 @@ struct LockerSearch: View {
                         }
                     } header: {
                         LockerSearchBar(placeholder: "Search for documents", query: $query)
-                            .padding(.horizontal, 18).padding(.vertical, 6)
+                            .shadow(color: .black.opacity(0.16), radius: 8, y: 5)
+                            .padding(.horizontal, 19)
+                            .padding(.vertical, 7)
                             .background(LockerStyle.surface)
                     }
                 }
@@ -331,7 +343,7 @@ struct LockerSearch: View {
                 HStack(spacing: 9) {
                     ForEach(["PAN Verification Record", "UAN Card", "Aadhaar Card", "Driving Licence"], id: \.self) { text in
                         Button { query = text } label: {
-                            Label(text, systemImage: "arrow.up.right")
+                            Label(text, systemImage: "chart.line.uptrend.xyaxis")
                                 .font(LockerStyle.font(12)).foregroundStyle(.secondary)
                                 .padding(.horizontal, 13).frame(height: 40)
                                 .overlay(Capsule().strokeBorder(.black.opacity(0.15)))
@@ -342,8 +354,8 @@ struct LockerSearch: View {
             LockerHeading(title: "Most Popular Documents").padding(.horizontal, 15)
             ScrollView(.horizontal) {
                 HStack(spacing: 9) {
-                    browseCard("PAN Verification Record", art: "issuer_income_tax", fill: LockerStyle.lavender)
-                    browseCard("UAN Card", art: "ref_fund", fill: Color(red: 0.89, green: 0.93, blue: 0.98))
+                    photoCard("PAN Verification Record", art: "popular_pan")
+                    photoCard("UAN Card", art: "popular_uan")
                     browseCard("Aadhaar Card", art: "issuer_aadhaar", fill: Color(red: 0.99, green: 0.92, blue: 0.88))
                 }.padding(.horizontal, 15)
             }.scrollIndicators(.hidden)
@@ -357,12 +369,14 @@ struct LockerSearch: View {
             LockerHeading(title: "States").padding(.horizontal, 15)
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(["Andaman and Nicobar", "Arunachal Pradesh", "Assam", "Bihar"], id: \.self) { state in
+                    ForEach(Array(zip(["Andaman and Nicobar", "Arunachal Pradesh", "Assam", "Bihar"],
+                                      ["state_andaman", "state_arunachal", "state_assam", "state_bihar"]).enumerated()),
+                            id: \.offset) { _, suggestion in
+                        let (state, art) = suggestion
                         Button { query = state } label: {
                             VStack(spacing: 8) {
-                                Image(systemName: "map.fill").symbolRenderingMode(.hierarchical)
-                                    .foregroundStyle(LockerStyle.purple).font(.title2)
-                                    .frame(width: 52, height: 52).background(.white, in: Circle())
+                                LockerArt(name: art).frame(width: 44, height: 44)
+                                    .frame(width: 60, height: 60).background(.white, in: Circle())
                                     .shadow(color: .black.opacity(0.11), radius: 4, y: 2)
                                 Text(state).font(LockerStyle.font(12)).multilineTextAlignment(.center)
                             }.frame(width: 78)
@@ -372,6 +386,17 @@ struct LockerSearch: View {
             }.scrollIndicators(.hidden)
         }
         .padding(.top, 12)
+    }
+
+    private func photoCard(_ title: String, art: String) -> some View {
+        Button { query = title } label: {
+            LockerArt(name: art)
+                .frame(width: 170, height: 111)
+                .background(.white)
+                .clipShape(RoundedRectangle(cornerRadius: 9))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 
     private func browseCard(_ title: String, art: String, fill: Color, compact: Bool = false) -> some View {

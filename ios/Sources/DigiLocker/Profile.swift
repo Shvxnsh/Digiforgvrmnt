@@ -313,7 +313,7 @@ struct LockerProfileScreen: View {
                 }
             }
             ScrollView {
-                VStack(spacing: 13) {
+                VStack(spacing: 12) {
                     LockerAvatar(photo: library.portrait, name: library.profile.displayName, size: 160, stroke: 9)
                         .scaleEffect(visible || reduceMotion ? 1 : 0.88)
                         .onAppear {
@@ -334,7 +334,7 @@ struct LockerProfileScreen: View {
                     Button(action: exportContact) {
                         LockerAction(title: "Generate vCard", icon: "qrcode", tint: LockerStyle.ink, fill: LockerStyle.ice)
                     }.buttonStyle(.plain)
-                    details.padding(.horizontal, 16).padding(.top, 13)
+                    details.padding(.horizontal, 16).padding(.top, 18)
                     VStack(alignment: .leading, spacing: 14) {
                         LockerHeading(title: "Quick Links").padding(.horizontal, 16)
                         ScrollView(.horizontal) {
@@ -366,7 +366,7 @@ struct LockerProfileScreen: View {
                     Text(items[index].1.isEmpty ? "—" : items[index].1)
                         .font(.body).fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                }.padding(.vertical, 15).padding(.horizontal, 6)
+                }.padding(.vertical, 18).padding(.horizontal, 9)
             }
         }.padding(.horizontal, 16)
             .background(.white, in: RoundedRectangle(cornerRadius: 10))
@@ -376,7 +376,7 @@ struct LockerProfileScreen: View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(LockerStyle.font(13, .semibold))
-                .padding(.horizontal, 15).frame(minHeight: 44)
+                .padding(.horizontal, 17).frame(minHeight: 44)
                 .overlay(Capsule().strokeBorder(.black.opacity(0.24)))
         }.buttonStyle(.plain)
     }

@@ -152,11 +152,14 @@ struct LockerRoot: View {
             }
             Button(action: showUnavailable) {
                 Text("UMANG").font(LockerStyle.font(13, .bold)).foregroundStyle(.white)
-                    .frame(width: 70, height: 46)
-                    .background(LockerStyle.orange, in: RoundedRectangle(cornerRadius: 11))
+                    .frame(width: 70, height: 47)
+                    .background(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 12).fill(LockerStyle.orange)
+                            .padding(.trailing, -12)
+                    }
+                    .clipped()
             }
             .buttonStyle(.plain)
-            .padding(.trailing, 4)
         }
         .background(.white)
         .overlay(alignment: .top) { Divider() }

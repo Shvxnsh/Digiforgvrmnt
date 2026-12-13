@@ -62,7 +62,7 @@ jobs:
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/DigiLockerTests.xcresult" \
             -quiet test CODE_SIGNING_ALLOWED=NO
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/DigiLockerTests.xcresult" |
-            jq -e '{totalTests, passedTests, failedTests} | select(.passedTests >= 4 and .failedTests == 0)'
+            jq -e '{totalTests, passedTests, failedTests} | select(.passedTests >= 5 and .failedTests == 0)'
 
           legacy="$RUNNER_TEMP/ios-legacy"
           mkdir -p "$legacy"
@@ -130,6 +130,23 @@ jobs:
           data="$(xcrun simctl get_app_container "$device" "$bundle" data)"
           after="$(cd "$data/Library/Application Support/DigiLocker" && find . -type f -exec shasum -a 256 {} + | sort)"
           test "$before" = "$after"
+          python3 - "$data" <<'PY'
+          import json, sys
+          from pathlib import Path
+          index = Path(sys.argv[1]) / "Library/Application Support/DigiLocker/documents.json"
+          records = json.loads(index.read_text())
+          for record in records:
+              if record["type"] == "PAN Card":
+                  record["fullNumber"] = "ABCDE1234F"
+              elif record["type"] == "Driving Licence":
+                  record["fullNumber"] = "MH-01 2026 0000001"
+          index.write_text(json.dumps(records))
+          PY
+          launch="$(SIMCTL_CHILD_LOCKER_SMOKE_SCREEN=issued xcrun simctl launch "$device" "$bundle")"
+          sleep 3
+          kill -0 "$(echo "$launch" | awk '{print $NF}')"
+          xcrun simctl io "$device" screenshot "$RUNNER_TEMP/screens/numbers.png"
+          xcrun simctl terminate "$device" "$bundle"
       - uses: actions/upload-artifact@v4
         with:
           name: DigiLocker-iOS-unsigned
