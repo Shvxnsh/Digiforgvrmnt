@@ -1,0 +1,66 @@
+{
+  "name": "DigiLocker Beta",
+  "identifier": "in.govprototype.digilocker.source",
+  "subtitle": "Personal iOS beta builds",
+  "description": "Install the iPhone beta from the Digiforgvrmnt GitHub releases.",
+  "sourceURL": "https://shvxnsh.github.io/Digiforgvrmnt/sidestore.json",
+  "website": "https://github.com/Shvxnsh/Digiforgvrmnt/releases",
+  "iconURL": "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/icon.png",
+  "tintColor": "#4123D0",
+  "apps": [
+    {
+      "name": "DigiLocker",
+      "bundleIdentifier": "in.govprototype.digilocker.ios",
+      "developerName": "Digiforgvrmnt project",
+      "subtitle": "On-device document wallet demo",
+      "localizedDescription": "This beta lets you import and view PDFs and photos and back up saved documents. It does not issue documents or verify identity.",
+      "iconURL": "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/icon.png",
+      "tintColor": "#4123D0",
+      "screenshotURLs": [
+        "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/home.jpg",
+        "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/numbers.jpg",
+        "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/profile.jpg"
+      ],
+      "screenshots": {
+        "iphone": [
+          {
+            "imageURL": "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/home.jpg",
+            "width": 589,
+            "height": 1280
+          },
+          {
+            "imageURL": "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/numbers.jpg",
+            "width": 589,
+            "height": 1280
+          },
+          {
+            "imageURL": "https://shvxnsh.github.io/Digiforgvrmnt/sidestore/profile.jpg",
+            "width": 589,
+            "height": 1280
+          }
+        ]
+      },
+      "version": "0.3.1",
+      "versionDate": "2026-12-13T00:00:00Z",
+      "versionDescription": "Full PAN and Driving Licence fields, updated screens, and encrypted document backups.",
+      "downloadURL": "https://github.com/Shvxnsh/Digiforgvrmnt/releases/download/ios-v0.3.1/DigiLocker-iOS-0.3.1-unsigned.ipa",
+      "size": 5316419,
+      "versions": [
+        {
+          "version": "0.3.1",
+          "buildVersion": "4",
+          "date": "2026-12-13",
+          "localizedDescription": "Full PAN and Driving Licence fields, updated screens, and encrypted document backups.",
+          "downloadURL": "https://github.com/Shvxnsh/Digiforgvrmnt/releases/download/ios-v0.3.1/DigiLocker-iOS-0.3.1-unsigned.ipa",
+          "size": 5316419,
+          "minOSVersion": "16.0"
+        }
+      ],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {}
+      }
+    }
+  ],
+  "news": []
+}
