@@ -170,8 +170,8 @@ private struct LockerDocumentRow: View {
         }
         .background(.white, in: RoundedRectangle(cornerRadius: 10))
         .shadow(color: .black.opacity(0.15), radius: 5, y: 2)
-        .alert(document.name, isPresented: $details) { Button("Close", role: .cancel) {} } message: {
-            Text(document.sourceDetails)
+        .sheet(isPresented: $details) {
+            LockerSavedDetails(document: document)
         }
         .alert("Remove \(document.name)?", isPresented: $removal) {
             Button("Cancel", role: .cancel) {}
@@ -188,6 +188,7 @@ struct LockerImport: View {
     @State private var type: DocumentType
     @State private var name: String
     @State private var number: String
+    @State private var personalDetails: LockerPersonalDetails
     @State private var showFiles = false
     @State private var showPhotos = false
     @State private var selection: [PhotosPickerItem] = []
@@ -200,6 +201,7 @@ struct LockerImport: View {
         _type = State(initialValue: replacing?.type ?? .aadhaar)
         _name = State(initialValue: replacing?.name ?? "")
         _number = State(initialValue: replacing?.fullNumber ?? replacing?.lastFour ?? "")
+        _personalDetails = State(initialValue: replacing?.personalDetails ?? LockerPersonalDetails())
     }
 
     var body: some View {
@@ -215,7 +217,10 @@ struct LockerImport: View {
                         ForEach(DocumentType.allCases) { item in Text(item.rawValue).tag(item) }
                     }
                     .disabled(editsDetails)
-                    .onChange(of: type) { _ in number = "" }
+                    .onChange(of: type) { _ in
+                        number = ""
+                        personalDetails = LockerPersonalDetails()
+                    }
                     TextField("Document name (optional)", text: $name)
                     if let label = type.numberLabel {
                         VStack(alignment: .leading, spacing: 6) {
@@ -227,6 +232,9 @@ struct LockerImport: View {
                                 .autocorrectionDisabled()
                         }
                     }
+                }
+                if type.hasPersonalDetails {
+                    LockerPersonalDetailsFields(type: type, details: $personalDetails)
                 }
                 Section {
                     if !editsDetails {
@@ -287,7 +295,7 @@ struct LockerImport: View {
         saving = true
         Task {
             do {
-                try await library.editDetails(replacing, name: name, number: number)
+                try await library.editDetails(replacing, name: name, number: number, personalDetails: personalDetails)
                 dismiss()
             } catch { importError = error.localizedDescription }
             saving = false
@@ -305,7 +313,8 @@ struct LockerImport: View {
     }
 
     private func save(_ sources: [ImportSource]) async throws {
-        try await library.save(sources, as: type, name: name, number: number, replacing: replacing?.id)
+        try await library.save(sources, as: type, name: name, number: number,
+                               personalDetails: personalDetails, replacing: replacing?.id)
         dismiss()
     }
 }

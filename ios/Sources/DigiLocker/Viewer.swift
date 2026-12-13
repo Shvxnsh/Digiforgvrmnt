@@ -12,9 +12,21 @@ struct LockerViewer: View {
     @State private var reset = 0
     @State private var profile = false
     @State private var details = false
+    @State private var qrPage: DocumentQRPage?
+    @State private var qrPageIndex: Int?
+    @State private var qrImage: CGImage?
+    @State private var qrVisible = false
+    @State private var qrLoading = true
+    @State private var selectingQR = false
+    @State private var choosingQR = false
+    @State private var qrUnavailable = false
 
     private var urls: [URL] { library.files(for: document) }
     private var count: Int { document.isPDF ? pdfPages : urls.count }
+    private var qrSupported: Bool { document.type.hasPersonalDetails }
+    private var qrURL: URL? { document.isPDF ? urls.first : (urls.indices.contains(page) ? urls[page] : nil) }
+    private var qrRegions: [DocumentQRRegion] { qrPageIndex == page ? qrPage?.regions ?? [] : [] }
+    private var flipAngle: Double { qrVisible ? 180 : 0 }
 
     var body: some View {
         ZStack {
@@ -26,18 +38,14 @@ struct LockerViewer: View {
                             .frame(width: 48, height: 48)
                     }.accessibilityLabel("Open profile card")
                 }
-                Group {
-                    if document.isPDF, let url = urls.first {
-                        PDFPageView(url: url, page: $page, count: $pdfPages, reset: reset)
-                    } else if urls.indices.contains(page) {
-                        TabView(selection: $page) {
-                            ForEach(urls.indices, id: \.self) { index in
-                                ZoomPhoto(url: urls[index], reset: reset).tag(index)
-                            }
-                        }
-                        .tabViewStyle(.page(indexDisplayMode: .never))
-                    } else {
-                        Text("This page could not be opened.").foregroundStyle(.secondary)
+                ZStack {
+                    documentSurface
+                        .modifier(DocumentQRFlip(degrees: flipAngle, isBack: false))
+                        .accessibilityHidden(qrVisible).allowsHitTesting(!qrVisible)
+                    if let qrImage {
+                        qrSurface(qrImage)
+                            .modifier(DocumentQRFlip(degrees: flipAngle, isBack: true))
+                            .accessibilityHidden(!qrVisible).allowsHitTesting(qrVisible)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -46,7 +54,7 @@ struct LockerViewer: View {
                 .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.black.opacity(0.07)))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
-                if count > 1 { pager }
+                if count > 1 { pager.disabled(qrVisible) }
                 actions
             }
             .background(LockerStyle.surface)
@@ -66,11 +74,108 @@ struct LockerViewer: View {
             }
         }
         #endif
-        .alert(document.name, isPresented: $details) {
-            Button("Close", role: .cancel) {}
-        } message: {
-            Text(document.sourceDetails)
+        .task(id: page) { await loadQRPage() }
+        .sheet(isPresented: $selectingQR) {
+            if let qrPage {
+                DocumentQRRegionPicker(page: qrPage, select: showQR)
+            }
         }
+        .confirmationDialog("Choose a QR code", isPresented: $choosingQR, titleVisibility: .visible) {
+            ForEach(Array(qrRegions.enumerated()), id: \.element.id) { index, region in
+                Button("QR code \(index + 1)") { showQR(region) }
+            }
+            Button("Select area manually") { selectingQR = true }
+        }
+        .alert("QR preview unavailable", isPresented: $qrUnavailable) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("This page couldn’t be read. Try another page or import a clearer original.")
+        }
+        .sheet(isPresented: $details) {
+            LockerSavedDetails(document: document)
+        }
+    }
+
+    @ViewBuilder
+    private var documentSurface: some View {
+        if document.isPDF, let url = urls.first {
+            PDFPageView(url: url, page: $page, count: $pdfPages, reset: reset,
+                        qrRegions: qrRegions, onQR: showQR)
+        } else if urls.indices.contains(page) {
+            TabView(selection: $page) {
+                ForEach(urls.indices, id: \.self) { index in
+                    ZoomPhoto(url: urls[index], reset: reset,
+                              qrRegions: index == page ? qrRegions : [], onQR: showQR).tag(index)
+                }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+        } else {
+            Text("This page could not be opened.").foregroundStyle(.secondary)
+        }
+    }
+
+    private func qrSurface(_ image: CGImage) -> some View {
+        ScrollView {
+            VStack(spacing: 15) {
+                Text("Document QR").font(LockerStyle.font(20, .bold, relativeTo: .title2))
+                    .accessibilityAddTraits(.isHeader)
+                Image(decorative: image, scale: 1).resizable().interpolation(.none).scaledToFit()
+                    .padding(18).background(.white)
+                    .frame(maxWidth: 420)
+                    .accessibilityLabel("Enlarged code from the imported document")
+                Button { setQRVisible(false) } label: {
+                    LockerAction(title: "Back to document", icon: "arrow.uturn.backward")
+                }
+                .buttonStyle(.plain)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 12).padding(.vertical, 26)
+        }
+        .background(.white)
+        .accessibilityAction(.escape) { setQRVisible(false) }
+    }
+
+    private func loadQRPage() async {
+        qrPage = nil
+        qrImage = nil
+        qrVisible = false
+        qrLoading = true
+        guard qrSupported, let url = qrURL else { qrLoading = false; return }
+        let index = document.isPDF ? page : nil
+        let worker = Task.detached(priority: .userInitiated) { DocumentQRPage.load(url: url, pdfPage: index) }
+        let result = await withTaskCancellationHandler(operation: { await worker.value },
+                                                      onCancel: { worker.cancel() })
+        guard !Task.isCancelled else { return }
+        qrPage = result
+        qrPageIndex = page
+        qrLoading = false
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.environment["LOCKER_SMOKE_SCREEN"] == "qr",
+           let region = result?.regions.first {
+            showQR(region)
+        }
+        #endif
+    }
+
+    private func showQR(_ region: DocumentQRRegion) {
+        guard qrPageIndex == page, let image = qrPage?.crop(region) else { qrUnavailable = true; return }
+        qrImage = image
+        setQRVisible(true)
+    }
+
+    private func openQR() {
+        if qrVisible { setQRVisible(false); return }
+        guard qrPageIndex == page, qrPage != nil else { qrUnavailable = true; return }
+        switch qrRegions.count {
+        case 0: selectingQR = true
+        case 1:
+            if let region = qrRegions.first { showQR(region) }
+        default: choosingQR = true
+        }
+    }
+
+    private func setQRVisible(_ visible: Bool) {
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.40)) { qrVisible = visible }
     }
 
     private func setProfile(_ visible: Bool) {
@@ -111,10 +216,18 @@ struct LockerViewer: View {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 22))
                     .frame(maxWidth: .infinity, minHeight: 53)
             }.accessibilityLabel("Share document")
+            if qrSupported {
+                Button(action: openQR) {
+                    Image(systemName: qrVisible ? "arrow.uturn.backward" : "qrcode")
+                        .font(.system(size: 22)).frame(maxWidth: .infinity, minHeight: 53)
+                }
+                .accessibilityLabel(qrVisible ? "Back to document" : "Show document QR")
+                .disabled(qrLoading)
+            }
             Button { reset += 1 } label: {
                 Image(systemName: "rectangle.expand.vertical").font(.system(size: 22))
                     .frame(maxWidth: .infinity, minHeight: 53)
-            }.accessibilityLabel("Fit document to screen")
+            }.accessibilityLabel("Fit document to screen").disabled(qrVisible)
         }
         .foregroundStyle(LockerStyle.ink)
         .buttonStyle(.plain)
@@ -230,6 +343,8 @@ private struct PDFPageView: UIViewRepresentable {
     @Binding var page: Int
     @Binding var count: Int
     let reset: Int
+    let qrRegions: [DocumentQRRegion]
+    let onQR: (DocumentQRRegion) -> Void
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -243,6 +358,10 @@ private struct PDFPageView: UIViewRepresentable {
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.zoomPDF(_:)))
         doubleTap.numberOfTapsRequired = 2
         view.addGestureRecognizer(doubleTap)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapQR(_:)))
+        tap.require(toFail: doubleTap)
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
         context.coordinator.observer = NotificationCenter.default.addObserver(
             forName: .PDFViewPageChanged, object: view, queue: .main
         ) { [weak view, weak coordinator = context.coordinator] _ in
@@ -282,7 +401,7 @@ private struct PDFPageView: UIViewRepresentable {
         }
     }
 
-    final class Coordinator: NSObject {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var owner: PDFPageView
         var lastPage = 0
 
@@ -292,6 +411,21 @@ private struct PDFPageView: UIViewRepresentable {
             guard fitted.isFinite, fitted > 0 else { return }
             view.maxScaleFactor = max(view.maxScaleFactor, fitted * 3)
             view.scaleFactor = view.scaleFactor > fitted * 1.1 ? fitted : fitted * 2
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            qrRegion(gestureRecognizer) != nil
+        }
+
+        @objc func tapQR(_ gesture: UITapGestureRecognizer) {
+            if let region = qrRegion(gesture) { owner.onQR(region) }
+        }
+
+        private func qrRegion(_ gesture: UIGestureRecognizer) -> DocumentQRRegion? {
+            guard !owner.qrRegions.isEmpty, let view = gesture.view as? PDFView, let page = view.currentPage,
+                  view.document?.index(for: page) == owner.page else { return nil }
+            let bounds = view.convert(page.bounds(for: .cropBox), from: page).standardized
+            return DocumentQRPage.region(at: gesture.location(in: view), in: bounds, among: owner.qrRegions)
         }
 
         var observer: NSObjectProtocol?
@@ -305,8 +439,10 @@ private struct PDFPageView: UIViewRepresentable {
 private struct ZoomPhoto: UIViewRepresentable {
     let url: URL
     let reset: Int
+    let qrRegions: [DocumentQRRegion]
+    let onQR: (DocumentQRRegion) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeUIView(context: Context) -> UIScrollView {
         let view = UIScrollView()
@@ -318,6 +454,10 @@ private struct ZoomPhoto: UIViewRepresentable {
         let doubleTap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.zoomPhoto(_:)))
         doubleTap.numberOfTapsRequired = 2
         view.addGestureRecognizer(doubleTap)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tapQR(_:)))
+        tap.require(toFail: doubleTap)
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
         let image = context.coordinator.image
         image.translatesAutoresizingMaskIntoConstraints = false
         image.contentMode = .scaleAspectFit
@@ -351,6 +491,7 @@ private struct ZoomPhoto: UIViewRepresentable {
 
     func updateUIView(_ view: UIScrollView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.owner = self
         if coordinator.reset != reset {
             coordinator.reset = reset
             view.setZoomScale(1, animated: true)
@@ -361,12 +502,28 @@ private struct ZoomPhoto: UIViewRepresentable {
         coordinator.load?.cancel()
     }
 
-    final class Coordinator: NSObject, UIScrollViewDelegate {
+    final class Coordinator: NSObject, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+        var owner: ZoomPhoto
+        init(_ owner: ZoomPhoto) { self.owner = owner }
         let image = UIImageView()
         var load: Task<Void, Never>?
         var reset = 0
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? { image }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            qrRegion(gestureRecognizer) != nil
+        }
+
+        @objc func tapQR(_ gesture: UITapGestureRecognizer) {
+            if let region = qrRegion(gesture) { owner.onQR(region) }
+        }
+
+        private func qrRegion(_ gesture: UIGestureRecognizer) -> DocumentQRRegion? {
+            guard !owner.qrRegions.isEmpty, let photo = image.image else { return nil }
+            let bounds = DocumentQRPage.aspectFit(photo.size, in: image.bounds)
+            return DocumentQRPage.region(at: gesture.location(in: image), in: bounds, among: owner.qrRegions)
+        }
 
         @objc func zoomPhoto(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? UIScrollView, image.image != nil else { return }

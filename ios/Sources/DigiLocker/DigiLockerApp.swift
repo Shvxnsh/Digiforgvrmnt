@@ -114,7 +114,7 @@ struct LockerRoot: View {
         case "profile": push(.profile)
         case "about": push(.about)
         case "unavailable": showUnavailable()
-        case "viewer", "portrait", "edit":
+        case "viewer", "portrait", "edit", "qr":
             tab = .issued
             for _ in 0..<60 {
                 if let document = library.documents.first {

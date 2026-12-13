@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 import UIKit
 @testable import DigiLocker
@@ -38,10 +39,12 @@ final class LockerStorageTests: XCTestCase {
         let pan = try await storage.save([source], as: .pan, name: "", number: "123a", replacing: nil)
         let saved = try XCTUnwrap(pan.first)
         XCTAssertEqual(saved.maskedNumber, "xxxxxx123A")
-        XCTAssertTrue(saved.sourceDetails.contains("Imported file"))
-        let file = root.appendingPathComponent(saved.folder.uuidString).appendingPathComponent("1.jpg")
+        let file = root.appendingPathComponent(saved.folder.uuidString).appendingPathComponent("1.png")
         let original = try Data(contentsOf: file)
-        let details = try await storage.editDetails(id: saved.id, name: "  Sample PAN  ", number: "")
+        XCTAssertEqual(original, samplePhoto())
+        let notes = LockerPersonalDetails(holder: "Sample Holder", birthDate: "2000-01-01", extra: "Sample Parent")
+        let details = try await storage.editDetails(id: saved.id, name: "  Sample PAN  ", number: "", personalDetails: notes)
+        XCTAssertEqual(details.first?.personalDetails?.holder, "Sample Holder")
         XCTAssertEqual(details.first?.name, "Sample PAN")
         XCTAssertEqual(details.first?.lastFour, "")
         XCTAssertEqual(details.first?.folder, saved.folder)
@@ -49,7 +52,7 @@ final class LockerStorageTests: XCTestCase {
 
         let licence = try await storage.save([source, source], as: .licence, name: "", number: "4321", replacing: nil)
         XCTAssertEqual(licence.first?.maskedNumber, "xxxxxxxxxxx4321")
-        XCTAssertEqual(licence.first?.filenames, ["1.jpg", "2.jpg"])
+        XCTAssertEqual(licence.first?.filenames, ["1.png", "2.png"])
         let reopened = try await LockerStorage(root: root).restoreDocuments()
         XCTAssertEqual(reopened.first?.lastFour, "4321")
         do {
@@ -77,6 +80,8 @@ final class LockerStorageTests: XCTestCase {
         let rows = try await storage.save([.file(pdfURL)], as: .aadhaar, name: "", number: "0012", replacing: nil)
         let first = try XCTUnwrap(rows.first)
         XCTAssertTrue(first.isPDF)
+        let originalPDF = root.appendingPathComponent(first.folder.uuidString).appendingPathComponent("1.pdf")
+        XCTAssertEqual(try Data(contentsOf: originalPDF), try Data(contentsOf: pdfURL))
         do {
             _ = try await storage.save([.file(pdfURL), .photo(samplePhoto())], as: .aadhaar,
                                        name: "", number: "", replacing: first.id)
@@ -93,31 +98,62 @@ final class LockerStorageTests: XCTestCase {
         XCTAssertTrue(empty.isEmpty)
     }
 
-    func testEncryptedBackupRestoreAndDuplicateHandling() async throws {
+    func testSingleFileBackupRestoresDocumentsProfileAndPhotos() async throws {
+        let root = try newRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let destination = try newRoot()
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let storage = LockerStorage(root: root)
+        let target = LockerStorage(root: destination)
+        let photo = samplePhoto()
+        let profile = LockerProfile(name: "Sample Person", dob: "2000-01-01")
+        try await storage.saveProfile(profile)
+        let profilePhoto = try await storage.savePortrait(photo)
+        let notes = LockerPersonalDetails(holder: "Sample Person", birthDate: "2000-01-01", portrait: photo)
+        let rows = try await storage.save([.photo(photo)], as: .pan, name: "Test", number: "ABCDE1234F",
+                                          personalDetails: notes, replacing: nil)
+        let original = try XCTUnwrap(rows.first)
+        let data = try await storage.makeBackup()
+        let url = root.appendingPathComponent("test.locker")
+        try data.write(to: url)
+        let restored = try await target.restoreBackup(from: url)
+        let duplicates = try await target.restoreBackup(from: url)
+        let records = try await target.restoreDocuments()
+        let restoredProfile = try await target.profile()
+        XCTAssertEqual(restored, 1)
+        XCTAssertEqual(duplicates, 0)
+        XCTAssertEqual(restoredProfile.0.name, profile.name)
+        XCTAssertEqual(restoredProfile.1, profilePhoto)
+        let record = try XCTUnwrap(records.first)
+        XCTAssertEqual(record.id, original.id)
+        XCTAssertEqual(record.displayNumber, "ABCDE1234F")
+        XCTAssertEqual(record.personalDetails?.portrait, photo)
+        let file = destination.appendingPathComponent(record.folder.uuidString).appendingPathComponent("1.png")
+        XCTAssertEqual(try Data(contentsOf: file), photo)
+    }
+
+    func testOlderEncryptedBackupStillRestoresWithRecoveryKey() async throws {
+        struct LegacyEntry: Encodable {
+            let document: LockerDocument
+            let pages: [Data]
+        }
         let root = try newRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let storage = LockerStorage(root: root)
-        let original = try await storage.save([.photo(samplePhoto())], as: .pan, name: "Test",
-                                              number: "ABCDE1234F", replacing: nil)
-        let (data, key) = try await storage.makeBackup()
-        let url = root.appendingPathComponent("test.locker")
+        let photo = samplePhoto()
+        let doc = LockerDocument(id: UUID(), folder: UUID(), type: .aadhaar, name: "Test", filenames: ["1.png"], lastFour: "0123")
+        let payload = try PropertyListEncoder().encode([LegacyEntry(document: doc, pages: [photo])])
+        let key = SymmetricKey(size: .bits256)
+        let sealed = try AES.GCM.seal(payload, using: key)
+        let data = try XCTUnwrap(sealed.combined)
+        let url = root.appendingPathComponent("legacy.locker")
         try data.write(to: url)
-        _ = try await storage.remove(id: original[0].id)
         do {
-            _ = try await storage.restoreBackup(from: url, key: Data(repeating: 0, count: 32).base64EncodedString())
+            _ = try await storage.restoreLegacyBackup(from: url, key: Data(repeating: 0, count: 32).base64EncodedString())
             XCTFail("Wrong key accepted")
-        } catch BackupError.invalid {}
-        let restored = try await storage.restoreBackup(from: url, key: key)
-        let duplicates = try await storage.restoreBackup(from: url, key: key)
-        let records = try await storage.restoreDocuments()
-        XCTAssertEqual(restored, 1)
-        XCTAssertEqual(duplicates, 0)
-        XCTAssertEqual(records.first?.id, original.first?.id)
-        XCTAssertEqual(records.first?.lastFour, "234F")
-        XCTAssertEqual(records.first?.displayNumber, "ABCDE1234F")
-        let record = try XCTUnwrap(records.first)
-        let file = root.appendingPathComponent(record.folder.uuidString).appendingPathComponent("1.jpg")
-        XCTAssertNotNil(UIImage(contentsOfFile: file.path))
+        } catch BackupError.invalidKey {}
+        let count = try await storage.restoreLegacyBackup(from: url, key: key.withUnsafeBytes { Data($0).base64EncodedString() })
+        XCTAssertEqual(count, 1)
     }
 
     func testFullLicenceFormatAndClearing() async throws {

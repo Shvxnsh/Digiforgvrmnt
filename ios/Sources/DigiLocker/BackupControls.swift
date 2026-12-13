@@ -18,56 +18,61 @@ struct BackupControls: View {
     @EnvironmentObject private var library: LockerLibrary
     @State private var exporting = false
     @State private var importing = false
+    @State private var confirmingRestore = false
     @State private var busy = false
     @State private var backup: BackupFile?
-    @State private var recoveryKey = ""
-    @State private var restoreKey = ""
+    @State private var restoreFile: URL?
+    @State private var legacy = false
+    @State private var legacyKey = ""
     @State private var message = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Encrypted backup").font(.headline)
-            Text("Documents only, up to 60 MB. Keep the recovery key separately. Restoring skips documents already saved here.")
+            Text("Backup & restore").font(.headline)
+            Text("Save your profile, photos and documents in one file. The file is unencrypted. Store it somewhere private.")
                 .font(.footnote).foregroundStyle(.secondary)
             if busy { ProgressView() }
-            if let _ = backup {
-                Text("Save this key before exporting. You’ll need it to restore your files.")
-                    .font(.subheadline)
-                Text(recoveryKey).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                Button("Save backup to Files") { exporting = true }
-                Button("Cancel", role: .cancel) { clearBackup() }
-            } else {
-                Button("Create backup", action: createBackup)
-                Divider()
-                SecureField("Paste recovery key", text: $restoreKey)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder)
-                Button("Restore from Files") { importing = true }
-                    .disabled(restoreKey.isEmpty)
+            Button("Export backup", action: createBackup)
+            Button("Import backup") {
+                legacy = false
+                importing = true
             }
+            DisclosureGroup("Restore an older encrypted backup") {
+                SecureField("Paste old recovery key", text: $legacyKey)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .textFieldStyle(.roundedBorder).padding(.vertical, 6)
+                Button("Choose older backup") {
+                    legacy = true
+                    importing = true
+                }
+                .disabled(legacyKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .font(.footnote)
             if !message.isEmpty { Text(message).font(.footnote) }
         }
         .padding(16).lockerGroup().disabled(busy)
         .fileExporter(isPresented: $exporting, document: backup, contentType: .data,
-                      defaultFilename: "Documents.locker") { result in
+                      defaultFilename: "DigiLocker-backup.locker") { result in
+            backup = nil
             switch result {
-            case .success:
-                clearBackup()
-                message = "Backup saved."
+            case .success: message = "Backup saved."
             case .failure(let error): message = error.localizedDescription
             }
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
-            busy = true
-            Task {
-                defer { busy = false }
-                do {
-                    let url = try result.get()
-                    let count = try await library.storage.restoreBackup(from: url, key: restoreKey)
-                    await library.load()
-                    restoreKey = ""
-                    message = "Restored \(count) new documents."
-                } catch { message = error.localizedDescription }
+            switch result {
+            case .success(let url):
+                restoreFile = url
+                confirmingRestore = true
+            case .failure(let error): message = error.localizedDescription
             }
+        }
+        .confirmationDialog("Import this backup?", isPresented: $confirmingRestore, titleVisibility: .visible) {
+            Button("Import backup", action: restoreBackup)
+            Button("Cancel", role: .cancel) { restoreFile = nil }
+        } message: {
+            Text(legacy ? "Documents already on this device will be kept."
+                 : "Existing documents are kept. If the backup contains a profile, it replaces your current profile and photo.")
         }
     }
 
@@ -77,15 +82,32 @@ struct BackupControls: View {
         Task {
             defer { busy = false }
             do {
-                let (data, key) = try await library.storage.makeBackup()
+                let data = try await library.storage.makeBackup()
                 backup = BackupFile(data)
-                recoveryKey = key
+                exporting = true
             } catch { message = error.localizedDescription }
         }
     }
 
-    private func clearBackup() {
-        backup = nil
-        recoveryKey = ""
+    private func restoreBackup() {
+        guard let url = restoreFile else { return }
+        restoreFile = nil
+        busy = true
+        message = ""
+        let key = legacy ? legacyKey : nil
+        Task {
+            defer { busy = false }
+            do {
+                let count: Int
+                if let key {
+                    count = try await library.storage.restoreLegacyBackup(from: url, key: key)
+                } else {
+                    count = try await library.storage.restoreBackup(from: url)
+                }
+                await library.load()
+                legacyKey = ""
+                message = "Backup imported. \(count) new document\(count == 1 ? "" : "s")."
+            } catch { message = error.localizedDescription }
+        }
     }
 }

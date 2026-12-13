@@ -53,7 +53,34 @@ enum DocumentType: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    var hasPersonalDetails: Bool { self == .aadhaar || self == .licence || self == .pan }
+
     var order: Int { Self.allCases.firstIndex(of: self) ?? Self.allCases.count }
+}
+
+struct LockerPersonalDetails: Codable, Sendable {
+    var holder = ""
+    var birthDate = ""
+    var address = ""
+    var extra = ""
+    var portrait: Data?
+
+    func normalized(for type: DocumentType) -> Self? {
+        guard type.hasPersonalDetails else { return nil }
+        func clean(_ text: String, limit: Int) -> String {
+            String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(limit))
+        }
+        let fields = Self(holder: clean(holder, limit: 120), birthDate: clean(birthDate, limit: 30),
+                          address: type == .pan ? "" : clean(address, limit: 400),
+                          extra: type == .aadhaar ? "" : clean(extra, limit: 120),
+                          portrait: portrait.flatMap { $0.count <= 128 * 1024 ? $0 : nil })
+        return fields.holder.isEmpty && fields.birthDate.isEmpty && fields.address.isEmpty &&
+            fields.extra.isEmpty && fields.portrait == nil ? nil : fields
+    }
+
+    static func extraLabel(for type: DocumentType) -> String {
+        type == .licence ? "Valid until" : "Parent or guardian"
+    }
 }
 
 struct LockerDocument: Codable, Identifiable, Sendable {
@@ -64,6 +91,7 @@ struct LockerDocument: Codable, Identifiable, Sendable {
     let filenames: [String]
     var lastFour: String
     var fullNumber: String? = nil
+    var personalDetails: LockerPersonalDetails? = nil
 
     var isPDF: Bool { filenames.first?.hasSuffix(".pdf") == true }
     var maskedNumber: String? {
@@ -76,13 +104,6 @@ struct LockerDocument: Codable, Identifiable, Sendable {
     }
 
     var subtitle: String { displayNumber ?? maskedNumber ?? (isPDF ? "PDF document" : "Photo document") }
-
-    var sourceDetails: String {
-        if let displayNumber {
-            return "Source: Imported file\nNumber: \(displayNumber)"
-        }
-        return "Source: Imported file"
-    }
 
     static func cleanName(_ name: String, for type: DocumentType) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -216,7 +237,7 @@ actor LockerStorage {
     }
 
     func save(_ sources: [ImportSource], as type: DocumentType, name: String,
-              number: String, replacing id: UUID?) throws -> [LockerDocument] {
+              number: String, personalDetails: LockerPersonalDetails? = nil, replacing id: UUID?) throws -> [LockerDocument] {
         guard (1...Self.maximumPhotos).contains(sources.count) else { throw LockerError.fileCount }
         let normalized = try Self.validateNumber(number, for: type)
         try prepare()
@@ -247,10 +268,15 @@ actor LockerStorage {
                 bytes = raw
                 suffix = try Self.validate(raw, single: sources.count == 1)
             case .photo(let raw):
-                guard raw.count <= Self.maximumBytes,
-                      let jpeg = Self.jpeg(raw, maxDimension: 3000) else { throw LockerError.invalidFiles }
-                bytes = jpeg
-                suffix = "jpg"
+                guard raw.count <= remaining else { throw LockerError.fileSize }
+                if let format = try? Self.validate(raw, single: false) {
+                    bytes = raw
+                    suffix = format
+                } else {
+                    guard let jpeg = Self.jpeg(raw, maxDimension: 3000) else { throw LockerError.invalidFiles }
+                    bytes = jpeg
+                    suffix = "jpg"
+                }
             }
             guard bytes.count <= remaining else { throw LockerError.fileSize }
             remaining -= bytes.count
@@ -262,7 +288,8 @@ actor LockerStorage {
         try manager.moveItem(at: staging, to: destination)
         let document = LockerDocument(
             id: id ?? UUID(), folder: folder, type: type, name: LockerDocument.cleanName(name, for: type),
-            filenames: filenames, lastFour: normalized.suffix, fullNumber: normalized.full
+            filenames: filenames, lastFour: normalized.suffix, fullNumber: normalized.full,
+            personalDetails: personalDetails?.normalized(for: type)
         )
         var previousFolder: UUID?
         if let index = existing {
@@ -277,7 +304,7 @@ actor LockerStorage {
         return current
     }
 
-    func editDetails(id: UUID, name: String, number: String) throws -> [LockerDocument] {
+    func editDetails(id: UUID, name: String, number: String, personalDetails: LockerPersonalDetails? = nil) throws -> [LockerDocument] {
         var current = try documents()
         guard let index = current.firstIndex(where: { $0.id == id }) else { throw LockerError.missingDocument }
         let type = current[index].type
@@ -285,6 +312,7 @@ actor LockerStorage {
         current[index].name = LockerDocument.cleanName(name, for: type)
         current[index].lastFour = normalized.suffix
         current[index].fullNumber = normalized.full
+        current[index].personalDetails = personalDetails?.normalized(for: type)
         try writeIndex(current)
         return current
     }
@@ -411,8 +439,8 @@ final class LockerLibrary: ObservableObject {
     }
 
     func save(_ sources: [ImportSource], as type: DocumentType, name: String,
-              number: String, replacing id: UUID?) async throws {
-        documents = try await storage.save(sources, as: type, name: name, number: number, replacing: id)
+              number: String, personalDetails: LockerPersonalDetails? = nil, replacing id: UUID?) async throws {
+        documents = try await storage.save(sources, as: type, name: name, number: number, personalDetails: personalDetails, replacing: id)
     }
 
     func remove(_ document: LockerDocument) async {
@@ -420,8 +448,8 @@ final class LockerLibrary: ObservableObject {
         catch { self.error = error.localizedDescription }
     }
 
-    func editDetails(_ document: LockerDocument, name: String, number: String) async throws {
-        documents = try await storage.editDetails(id: document.id, name: name, number: number)
+    func editDetails(_ document: LockerDocument, name: String, number: String, personalDetails: LockerPersonalDetails? = nil) async throws {
+        documents = try await storage.editDetails(id: document.id, name: name, number: number, personalDetails: personalDetails)
     }
 
     func saveProfile(_ value: LockerProfile) async throws {
@@ -440,54 +468,95 @@ private struct BackupEntry: Codable {
     let pages: [Data]
 }
 
+private struct LockerBackup: Codable {
+    let version: Int
+    let documents: [BackupEntry]
+    let profile: BackupProfile?
+}
+
+private struct BackupProfile: Codable {
+    let details: LockerProfile
+    let photo: Data?
+}
+
 enum BackupError: LocalizedError {
-    case tooLarge, invalid, empty
+    case tooLarge, invalid, invalidKey, empty
     var errorDescription: String? {
         switch self {
         case .tooLarge: return "This backup supports up to 60 MB of document files."
-        case .invalid: return "Check the recovery key and backup file."
-        case .empty: return "Add at least one document before exporting."
+        case .invalid: return "Choose a valid DigiLocker backup. For an older encrypted file, use the legacy restore option."
+        case .invalidKey: return "Check the recovery key and backup file."
+        case .empty: return "Add a document or profile before exporting."
         }
     }
 }
 
 extension LockerStorage {
     private static let backupLimit = 60 * 1024 * 1024
+    private static let archiveLimit = 68 * 1024 * 1024
 
-    func makeBackup() throws -> (Data, String) {
+    func makeBackup() throws -> Data {
         let records = try documents()
-        guard !records.isEmpty else { throw BackupError.empty }
+        let hasProfile = manager.fileExists(atPath: profileURL.path) || manager.fileExists(atPath: photoURL.path)
+        guard !records.isEmpty || hasProfile else { throw BackupError.empty }
         var remaining = Self.backupLimit
         var entries = [BackupEntry]()
         for record in records {
             let directory = root.appendingPathComponent(record.folder.uuidString)
             var pages = [Data]()
             for name in record.filenames {
-                let data = try Data(contentsOf: directory.appendingPathComponent(name), options: .mappedIfSafe)
+                let file = directory.appendingPathComponent(name)
+                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= remaining else { throw BackupError.tooLarge }
+                let data = try Data(contentsOf: file, options: .mappedIfSafe)
                 guard data.count <= remaining else { throw BackupError.tooLarge }
                 remaining -= data.count
                 pages.append(data)
             }
             entries.append(BackupEntry(document: record, pages: pages))
         }
-        let key = SymmetricKey(size: .bits256)
+        let snapshot: BackupProfile?
+        if hasProfile {
+            let (details, photo) = try profile()
+            snapshot = BackupProfile(details: details, photo: photo)
+        } else {
+            snapshot = nil
+        }
         let encoder = PropertyListEncoder()
         encoder.outputFormat = .binary
-        let data = try encoder.encode(entries)
-        guard data.count <= Self.backupLimit + 1024 * 1024 else { throw BackupError.tooLarge }
-        let box = try AES.GCM.seal(data, using: key)
-        guard let combined = box.combined else { throw BackupError.invalid }
-        return (combined, key.withUnsafeBytes { Data($0).base64EncodedString() })
+        let data = try encoder.encode(LockerBackup(version: 2, documents: entries, profile: snapshot))
+        guard data.count <= Self.archiveLimit else { throw BackupError.tooLarge }
+        return data
     }
 
-    func restoreBackup(from url: URL, key: String) throws -> Int {
+    func restoreBackup(from url: URL) throws -> Int {
+        let data = try Self.readFile(url, limit: Self.archiveLimit)
+        guard let backup = try? PropertyListDecoder().decode(LockerBackup.self, from: data),
+              backup.version == 2 else { throw BackupError.invalid }
+        return try restoreEntries(backup.documents, profile: backup.profile)
+    }
+
+    func restoreLegacyBackup(from url: URL, key: String) throws -> Int {
         guard let bytes = Data(base64Encoded: key.trimmingCharacters(in: .whitespacesAndNewlines)),
-              bytes.count == 32 else { throw BackupError.invalid }
+              bytes.count == 32 else { throw BackupError.invalidKey }
         let data = try Self.readFile(url, limit: Self.backupLimit + 2 * 1024 * 1024)
         guard let box = try? AES.GCM.SealedBox(combined: data),
               let plain = try? AES.GCM.open(box, using: SymmetricKey(data: bytes)),
               let entries = try? PropertyListDecoder().decode([BackupEntry].self, from: plain),
-              !entries.isEmpty else { throw BackupError.invalid }
+              !entries.isEmpty else { throw BackupError.invalidKey }
+        return try restoreEntries(entries, profile: nil)
+    }
+
+    private func restoreEntries(_ entries: [BackupEntry], profile snapshot: BackupProfile?) throws -> Int {
+        guard (!entries.isEmpty || snapshot != nil), entries.count <= 2000,
+              entries.lazy.flatMap(\.pages).reduce(0, { $0 + $1.count }) <= Self.backupLimit else {
+            throw BackupError.invalid
+        }
+        if let photo = snapshot?.photo {
+            guard photo.count <= 3 * 1024 * 1024,
+                  let source = CGImageSourceCreateWithData(photo as CFData, nil),
+                  CGImageSourceGetCount(source) > 0 else { throw BackupError.invalid }
+        }
         try prepare()
         var current = try documents()
         var ids = Set(current.map(\.id))
@@ -514,10 +583,37 @@ extension LockerStorage {
                 filenames.append(filename)
             }
             current.append(LockerDocument(id: record.id, folder: folder, type: record.type, name: record.name,
-                                          filenames: filenames, lastFour: normalized.suffix, fullNumber: normalized.full))
+                                          filenames: filenames, lastFour: normalized.suffix, fullNumber: normalized.full,
+                                          personalDetails: record.personalDetails?.normalized(for: record.type)))
         }
-        if !created.isEmpty { try writeIndex(current) }
+        if let snapshot {
+            let existingProfile = try existingBackupFile(profileURL)
+            let existingPortrait = try existingBackupFile(photoURL)
+            do {
+                try setBackupFile(JSONEncoder().encode(snapshot.details), at: profileURL)
+                try setBackupFile(snapshot.photo, at: photoURL)
+                if !created.isEmpty { try writeIndex(current) }
+            } catch {
+                try? setBackupFile(existingProfile, at: profileURL)
+                try? setBackupFile(existingPortrait, at: photoURL)
+                throw error
+            }
+        } else if !created.isEmpty {
+            try writeIndex(current)
+        }
         committed = true
         return created.count
+    }
+
+    private func existingBackupFile(_ url: URL) throws -> Data? {
+        try manager.fileExists(atPath: url.path) ? Data(contentsOf: url) : nil
+    }
+
+    private func setBackupFile(_ data: Data?, at url: URL) throws {
+        if let data {
+            try data.write(to: url, options: Self.protection)
+        } else if manager.fileExists(atPath: url.path) {
+            try manager.removeItem(at: url)
+        }
     }
 }
