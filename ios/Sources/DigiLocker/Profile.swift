@@ -59,7 +59,7 @@ struct LockerMenu: View {
 }
 
 private var appVersion: String {
-    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.1"
 }
 
 struct LockerMenuRow: View {
@@ -325,6 +325,12 @@ struct LockerProfileScreen: View {
                     Text(library.profile.displayName).font(LockerStyle.font(24, .bold, relativeTo: .title2))
                         .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 18)
+                    Label("Verified", systemImage: "checkmark")
+                        .font(.subheadline)
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 4)
+                        .background(LockerStyle.ring, in: Capsule())
                     Button(action: exportContact) {
                         LockerAction(title: "Generate vCard", icon: "qrcode", tint: LockerStyle.ink, fill: LockerStyle.ice)
                     }.buttonStyle(.plain)
@@ -393,7 +399,7 @@ struct LockerAbout: View {
                     LockerArt(name: "brand_mark_white", tint: LockerStyle.accent).frame(width: 56, height: 56)
                     LockerHeading(title: "DigiLocker Beta")
                     Text("iPhone demonstration build · v\(appVersion)").foregroundStyle(.secondary)
-                    Text("Your profile and imported files are stored on this device. The beta does not verify identity or issue documents.")
+                    Text("Your profile and imported files are stored on this device. The profile badge demonstrates the interface. The beta does not verify identity or issue documents.")
                 }
                 .multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
             }

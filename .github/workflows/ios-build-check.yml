@@ -35,7 +35,7 @@ jobs:
         run: |
           brew install xtool-org/tap/xtool
           xtool dev build --ipa
-          cp xtool/*.ipa "$RUNNER_TEMP/DigiLocker-iOS-0.3.0-unsigned.ipa"
+          cp xtool/*.ipa "$RUNNER_TEMP/DigiLocker-iOS-0.3.1-unsigned.ipa"
       - name: Build the iPhone simulator app
         timeout-minutes: 5
         run: |
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DigiLocker-iOS-unsigned
-          path: '${{ runner.temp }}/DigiLocker-iOS-0.3.0-unsigned.ipa'
+          path: '${{ runner.temp }}/DigiLocker-iOS-0.3.1-unsigned.ipa'
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
