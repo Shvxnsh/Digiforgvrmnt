@@ -1,6 +1,6 @@
-# Personal Locker web app
+# DigiLocker web app
 
-An independent, offline document wallet. GitHub Pages serves the static interface. The app saves files and profile data in local browser storage without an account or upload endpoint.
+An offline DigiLocker demo for imported copies. GitHub Pages serves the static interface. The app saves files and profile data in local browser storage without an account or upload endpoint.
 
 Open the project site in Safari and choose **Share → Add to Home Screen → Open as Web App**. Open it online once from its Home Screen icon before using it offline. Import files in **Saved**. The viewer offers a separate full PDF link for Safari.
 

@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#4123d0">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="DigiLocker">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; worker-src 'self'; frame-src blob:; form-action 'none'; base-uri 'none'; manifest-src 'self'; object-src 'none'">
-  <title>Personal Locker</title>
+  <title>DigiLocker</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <link rel="icon" href="assets/icon-192.png">
@@ -14,19 +15,24 @@
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="bar"><div><img src="assets/icon-192.png" alt="">Personal Locker</div><button id="profile-shortcut" class="avatar" aria-label="Open profile">P</button></header>
+  <header class="bar">
+    <div id="wordmark"><img class="emblem" src="assets/india_emblem_white.png" alt=""><img src="assets/brand_mark_white.png" alt="">DigiLocker</div>
+    <button id="profile-back" type="button" aria-label="Back" hidden>←</button>
+    <strong id="profile-title" hidden>My Profile</strong>
+  </header>
   <main id="screen" tabindex="-1"></main>
   <nav class="tabs" aria-label="Main navigation">
-    <button data-tab="home"><span aria-hidden="true">⌂</span>Home</button>
-    <button data-tab="search"><span aria-hidden="true">⌕</span>Search</button>
-    <button data-tab="saved"><span aria-hidden="true">▤</span>Saved</button>
-    <button data-tab="menu"><span aria-hidden="true">☰</span>Menu</button>
+    <button data-tab="home"><span class="tab-icon home-icon" aria-hidden="true"></span>Home</button>
+    <button data-tab="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.6"/><path d="m15 15 5.5 5.5"/></svg>Search</button>
+    <button data-tab="saved"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="9.5" r="6.5"/><circle cx="12" cy="9.5" r="3.8"/><path d="m7 14-2.5 6 4-1 2 2 1.5-5m5-2 2.5 6-4-1-2 2-1.5-5"/></svg>Issued</button>
+    <button data-tab="menu"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="3.7"/><path d="M4.5 21v-2a6 6 0 0 1 6-6h3a6 6 0 0 1 6 6v2"/></svg>Menu</button>
+    <button type="button" id="umang">UMANG</button>
   </nav>
   <dialog id="dialog" aria-labelledby="dialog-title">
     <div class="dialog-head"><h2 id="dialog-title"></h2><button id="close-dialog" class="icon-button" aria-label="Close">×</button></div>
     <div id="dialog-content"></div>
   </dialog>
   <p id="status" role="status" hidden></p>
-  <noscript>Personal Locker needs JavaScript to open files on this device.</noscript>
+  <noscript>DigiLocker needs JavaScript to open files on this device.</noscript>
 </body>
 </html>
