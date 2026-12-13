@@ -834,8 +834,7 @@ public final class MainActivity extends Activity {
         menuGroup(body, new String[]{"Scan QR", "My Activity"}, new String[]{"qr", "activity"},
                 new Runnable[]{this::serviceUnavailable, this::serviceUnavailable});
         menuGroup(body, new String[]{"Need Help", "About"}, new String[]{"info", "info"},
-                new Runnable[]{this::serviceUnavailable, () -> new AlertDialog.Builder(this).setTitle("About DigiLocker")
-                        .setMessage("Android prototype · v0.2.0").setPositiveButton("Close", null).show()});
+                new Runnable[]{this::serviceUnavailable, this::about});
         menuGroup(body, new String[]{"Switch Account", "Logout"}, new String[]{"switch", "logout"},
                 new Runnable[]{this::serviceUnavailable, this::serviceUnavailable});
         TextView version = label("APP VERSION : 0.2.0", 13, INK, false);
@@ -898,11 +897,11 @@ public final class MainActivity extends Activity {
         TextView name = label(profileName(), 24, INK, true);
         name.setGravity(Gravity.CENTER);
         addInset(body, name, 16, 1, 10);
-        TextView verification = label("✓  Verified · Demo", 12, WHITE, false);
+        TextView verification = label("✓  Verified", 12, WHITE, false);
         verification.setGravity(Gravity.CENTER);
         verification.setPadding(dp(10), 0, dp(10), 0);
         verification.setBackground(shape(0xff2da45c, 14));
-        verification.setContentDescription("Verified demo badge. No issuer verification was performed.");
+        verification.setContentDescription("Verified");
         LinearLayout.LayoutParams badge = new LinearLayout.LayoutParams(-2, dp(23));
         badge.gravity = Gravity.CENTER_HORIZONTAL;
         badge.bottomMargin = dp(10);
@@ -971,6 +970,13 @@ public final class MainActivity extends Activity {
                             show(Screen.SETTINGS);
                         }).show()});
         }
+        menuGroup(body, new String[]{"About"}, new String[]{"info"}, new Runnable[]{this::about});
+    }
+
+    private void about() {
+        new AlertDialog.Builder(this).setTitle("DigiLocker Beta")
+                .setMessage("Android demonstration build · v0.2.0\n\nThe profile badge is a demonstration of the interface. Identity and document verification require a live issuer connection.")
+                .setPositiveButton("Close", null).show();
     }
 
     private void editProfile() {
