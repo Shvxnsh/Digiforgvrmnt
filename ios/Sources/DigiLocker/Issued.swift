@@ -75,6 +75,7 @@ private struct LockerDocumentRow: View {
                     IssuerArt(type: document.type).frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 5) {
                         Text(document.name).font(LockerStyle.font(15, .semibold))
+                        ImportedLabel()
                         if let number = document.maskedNumber, !document.lastFour.isEmpty {
                             Text(number).font(LockerStyle.font(13)).foregroundStyle(.secondary)
                                 .monospacedDigit()
@@ -144,7 +145,11 @@ struct LockerImport: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            LockerHeader(editsDetails ? "Edit details" : (replacing == nil ? "Add document" : "Replace document"))
+            LockerHeader(editsDetails ? "Edit details" : (replacing == nil ? "Add document" : "Replace document")) {
+                if editsDetails {
+                    Button("Save", action: saveDetails).font(.headline).padding(.trailing, 8)
+                }
+            }
             Form {
                 Section("Document details") {
                     Picker("Document type", selection: $type) {
@@ -166,7 +171,7 @@ struct LockerImport: View {
                 }
                 Section {
                     if editsDetails {
-                        Button("Save details", action: saveDetails)
+                        ImportedLabel()
                     } else {
                         Button { showFiles = true } label: { Label("Choose files", systemImage: "folder") }
                         Button {
@@ -182,6 +187,7 @@ struct LockerImport: View {
                 }
             }
         }
+        .lockerKeyboard()
         .disabled(saving)
         .interactiveDismissDisabled(saving)
         .background(LockerStyle.surface)

@@ -93,6 +93,32 @@ final class LockerStorageTests: XCTestCase {
         XCTAssertTrue(empty.isEmpty)
     }
 
+    func testEncryptedBackupRestoreAndDuplicateHandling() async throws {
+        let root = try newRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let storage = LockerStorage(root: root)
+        let original = try await storage.save([.photo(samplePhoto())], as: .pan, name: "Test",
+                                              lastFour: "123A", replacing: nil)
+        let (data, key) = try await storage.makeBackup()
+        let url = root.appendingPathComponent("test.locker")
+        try data.write(to: url)
+        _ = try await storage.remove(id: original[0].id)
+        do {
+            _ = try await storage.restoreBackup(from: url, key: Data(repeating: 0, count: 32).base64EncodedString())
+            XCTFail("Wrong key accepted")
+        } catch BackupError.invalid {}
+        let restored = try await storage.restoreBackup(from: url, key: key)
+        let duplicates = try await storage.restoreBackup(from: url, key: key)
+        let records = try await storage.restoreDocuments()
+        XCTAssertEqual(restored, 1)
+        XCTAssertEqual(duplicates, 0)
+        XCTAssertEqual(records.first?.id, original.first?.id)
+        XCTAssertEqual(records.first?.lastFour, "123A")
+        let record = try XCTUnwrap(records.first)
+        let file = root.appendingPathComponent(record.folder.uuidString).appendingPathComponent("1.jpg")
+        XCTAssertNotNil(UIImage(contentsOfFile: file.path))
+    }
+
     private func newRoot() throws -> URL {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

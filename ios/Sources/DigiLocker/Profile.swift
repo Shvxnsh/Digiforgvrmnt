@@ -59,7 +59,7 @@ struct LockerMenu: View {
 }
 
 private var appVersion: String {
-    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.2.0"
+    Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.3.0"
 }
 
 struct LockerMenuRow: View {
@@ -123,6 +123,7 @@ struct LockerSettings: View {
                                 .disabled(loading)
                         }
                     }.padding(.horizontal, 16).lockerGroup()
+                    BackupControls()
                     LockerMenuRow("About", "info.circle", action: { open(.about) })
                         .padding(.horizontal, 16).lockerGroup()
                 }.padding(16)
@@ -275,6 +276,7 @@ struct LockerEditProfile: View {
                 TextField("Email", text: $profile.email)
                     .keyboardType(.emailAddress).autocorrectionDisabled().textInputAutocapitalization(.never)
             }
+            .lockerKeyboard()
             .disabled(saving)
         }
     }
@@ -315,10 +317,11 @@ struct LockerProfileScreen: View {
                         .frame(maxWidth: .infinity)
                         .background(alignment: .top) { LockerCurve().fill(LockerStyle.purple).frame(height: 153) }
                     Text(library.profile.displayName).font(LockerStyle.font(24, .bold, relativeTo: .title2))
-                        .multilineTextAlignment(.center).padding(.horizontal, 18)
-                    Label("Verified", systemImage: "checkmark")
+                        .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 18)
+                    Label("Self-entered profile", systemImage: "person")
                         .font(.subheadline).foregroundStyle(.white)
-                        .padding(.horizontal, 11).padding(.vertical, 4).background(LockerStyle.ring, in: Capsule())
+                        .padding(.horizontal, 11).padding(.vertical, 4).background(LockerStyle.purple, in: Capsule())
                     Button(action: exportContact) {
                         LockerAction(title: "Generate vCard", icon: "qrcode", tint: LockerStyle.ink, fill: LockerStyle.ice)
                     }.buttonStyle(.plain)
@@ -352,7 +355,8 @@ struct LockerProfileScreen: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(items[index].0).font(LockerStyle.font(15, .bold)).frame(width: 82, alignment: .leading)
                     Text(items[index].1.isEmpty ? "—" : items[index].1)
-                        .font(.body).frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.body).fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(.vertical, 15).padding(.horizontal, 6)
             }
         }.padding(.horizontal, 16)
@@ -386,7 +390,7 @@ struct LockerAbout: View {
                     LockerArt(name: "brand_mark_white", tint: LockerStyle.accent).frame(width: 56, height: 56)
                     LockerHeading(title: "DigiLocker Beta")
                     Text("iPhone demonstration build · v\(appVersion)").foregroundStyle(.secondary)
-                    Text("The profile badge demonstrates the interface. Identity and document verification require a live issuer connection.")
+                    Text("Your profile and imported files are stored on this device. The beta does not verify identity or issue documents.")
                 }
                 .multilineTextAlignment(.center).padding(24).frame(maxWidth: .infinity)
             }

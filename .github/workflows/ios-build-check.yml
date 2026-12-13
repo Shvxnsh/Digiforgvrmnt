@@ -35,13 +35,13 @@ jobs:
         run: |
           brew install xtool-org/tap/xtool
           xtool dev build --ipa
-          cp xtool/*.ipa "$RUNNER_TEMP/DigiLocker-iOS-0.2.0-unsigned.ipa"
+          cp xtool/*.ipa "$RUNNER_TEMP/DigiLocker-iOS-0.3.0-unsigned.ipa"
       - name: Build the iPhone simulator app
         timeout-minutes: 5
         run: |
           xtool dev build --triple "$(uname -m)-apple-ios-simulator"
       - name: Test the upgrade and capture the iPhone screens
-        timeout-minutes: 13
+        timeout-minutes: 18
         run: |
           app="$(find xtool -maxdepth 1 -type d -name '*.app' -print -quit)"
           test -n "$app"
@@ -62,7 +62,7 @@ jobs:
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/DigiLockerTests.xcresult" \
             -quiet test CODE_SIGNING_ALLOWED=NO
           xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/DigiLockerTests.xcresult" |
-            jq -e '{totalTests, passedTests, failedTests} | select(.passedTests >= 3 and .failedTests == 0)'
+            jq -e '{totalTests, passedTests, failedTests} | select(.passedTests >= 4 and .failedTests == 0)'
 
           legacy="$RUNNER_TEMP/ios-legacy"
           mkdir -p "$legacy"
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DigiLocker-iOS-unsigned
-          path: '${{ runner.temp }}/DigiLocker-iOS-0.2.0-unsigned.ipa'
+          path: '${{ runner.temp }}/DigiLocker-iOS-0.3.0-unsigned.ipa'
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:

@@ -26,11 +26,17 @@ struct LockerViewer: View {
                             .frame(width: 48, height: 48)
                     }.accessibilityLabel("Open profile card")
                 }
+                ImportedLabel().padding(.top, 6)
                 Group {
                     if document.isPDF, let url = urls.first {
                         PDFPageView(url: url, page: $page, count: $pdfPages, reset: reset)
                     } else if urls.indices.contains(page) {
-                        ZoomPhoto(url: urls[page], reset: reset).id(urls[page])
+                        TabView(selection: $page) {
+                            ForEach(urls.indices, id: \.self) { index in
+                                ZoomPhoto(url: urls[index], reset: reset).tag(index)
+                            }
+                        }
+                        .tabViewStyle(.page(indexDisplayMode: .never))
                     } else {
                         Text("This page could not be opened.").foregroundStyle(.secondary)
                     }
@@ -182,7 +188,11 @@ private struct LockerDocumentProfile: View {
             .accessibilityFocused($focused)
             .onAppear { focused = true }
         }
-        .overlay(alignment: .bottom) { poweredBy.offset(y: 16) }
+        .overlay(alignment: .bottom) {
+            Text("Self-entered profile").font(.caption.weight(.semibold))
+                .foregroundStyle(.white).padding(.horizontal, 14).padding(.vertical, 7)
+                .background(LockerStyle.purple, in: Capsule()).offset(y: 11)
+        }
         .padding(.bottom, 18)
     }
 
@@ -193,23 +203,6 @@ private struct LockerDocumentProfile: View {
             .compactMap { $0 }.joined(separator: " | ")
     }
 
-    private var poweredBy: some View {
-        let purple = Color(red: 0.41, green: 0.25, blue: 0.99)
-        return HStack(spacing: -7) {
-            LockerArt(name: "brand_mark_white", tint: purple).frame(width: 24, height: 24)
-                .frame(width: 39, height: 39).background(.white, in: Circle())
-                .overlay(Circle().strokeBorder(purple, lineWidth: 3))
-                .zIndex(1)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Powered by").font(.system(size: 6).italic())
-                Text("DigiLocker").font(.system(size: 11, weight: .bold))
-            }
-            .foregroundStyle(.white).padding(.leading, 11).padding(.trailing, 6)
-            .frame(height: 27).background(purple, in: RoundedRectangle(cornerRadius: 4))
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Powered by DigiLocker")
-    }
 }
 
 private extension View {
@@ -245,7 +238,9 @@ private struct PDFPageView: UIViewRepresentable {
                 guard let view, let current = view.currentPage, let document = view.document else { return }
                 let index = document.index(for: current)
                 guard index < document.pageCount else { return }
-                coordinator?.owner.page = index
+                guard let coordinator, coordinator.owner.page != index else { return }
+                coordinator.lastPage = index
+                coordinator.owner.page = index
             }
         }
         return view
@@ -263,7 +258,9 @@ private struct PDFPageView: UIViewRepresentable {
                 coordinator.owner.count = pageCount
             }
         }
-        if let pdf = view.document, let target = pdf.page(at: page), view.currentPage != target {
+        if coordinator.lastPage != page, let pdf = view.document,
+           (0..<pdf.pageCount).contains(page), let target = pdf.page(at: page) {
+            coordinator.lastPage = page
             view.go(to: target)
         }
         if coordinator.reset != reset {
@@ -275,6 +272,7 @@ private struct PDFPageView: UIViewRepresentable {
 
     final class Coordinator: NSObject {
         var owner: PDFPageView
+        var lastPage = 0
 
         @objc func zoomPDF(_ gesture: UITapGestureRecognizer) {
             guard let view = gesture.view as? PDFView else { return }

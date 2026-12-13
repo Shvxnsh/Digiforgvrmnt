@@ -235,3 +235,27 @@ struct LockerHeading: View {
         Text(title).font(LockerStyle.font(17, .bold, relativeTo: .headline)).accessibilityAddTraits(.isHeader)
     }
 }
+
+extension View {
+    func lockerKeyboard() -> some View {
+        scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder),
+                                                        to: nil, from: nil, for: nil)
+                    }
+                }
+            }
+    }
+}
+
+struct ImportedLabel: View {
+    var body: some View {
+        Label("Imported copy", systemImage: "tray.and.arrow.down")
+            .font(.caption.weight(.medium))
+            .foregroundStyle(LockerStyle.purple)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

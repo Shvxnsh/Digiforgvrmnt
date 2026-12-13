@@ -118,11 +118,11 @@ struct LockerHome: View {
             }
             ForEach(library.documents.sorted { $0.type.order < $1.type.order }) { document in
                 Button { open(.document(document.id)) } label: {
-                    LockerDocumentCard(document: document)
+                    LockerDocumentCard(document: document).dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 }.buttonStyle(.plain)
             }
         }
-        .frame(height: textSize.isAccessibilitySize ? 207 : 166)
+        .frame(height: textSize.isAccessibilitySize ? 265 : 179)
     }
 
     private var banners: some View {
@@ -243,22 +243,24 @@ private struct LockerDocumentCard: View {
     let document: LockerDocument
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 IssuerArt(type: document.type).frame(width: 65, height: 51)
                 VStack(alignment: .leading, spacing: 8) {
                     Text(document.name).font(LockerStyle.font(16, .bold)).lineLimit(2)
                     Text(document.subtitle).font(LockerStyle.font(13)).foregroundStyle(.secondary)
+                        .lineLimit(1).minimumScaleFactor(0.72)
                         .monospacedDigit()
                 }
                 Spacer(minLength: 0)
             }
             Spacer(minLength: 0)
+            ImportedLabel().frame(maxWidth: .infinity)
             Text(document.type.issuer).font(LockerStyle.font(12)).multilineTextAlignment(.center)
                 .foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
         .padding(16)
-        .frame(width: 261, height: textSize.isAccessibilitySize ? 205 : 161)
+        .frame(width: 261, height: textSize.isAccessibilitySize ? 260 : 174)
         .background(.white)
         .overlay(alignment: .bottomTrailing) {
             if document.type.art != nil {
@@ -359,7 +361,8 @@ struct LockerSearch: View {
                     ForEach(["Andaman and Nicobar", "Arunachal Pradesh", "Assam", "Bihar"], id: \.self) { state in
                         Button { query = state } label: {
                             VStack(spacing: 8) {
-                                Image(systemName: "mappin").foregroundStyle(LockerStyle.accent).font(.title2)
+                                Image(systemName: "map.fill").symbolRenderingMode(.hierarchical)
+                                    .foregroundStyle(LockerStyle.purple).font(.title2)
                                     .frame(width: 52, height: 52).background(.white, in: Circle())
                                     .shadow(color: .black.opacity(0.11), radius: 4, y: 2)
                                 Text(state).font(LockerStyle.font(12)).multilineTextAlignment(.center)
@@ -382,7 +385,7 @@ struct LockerSearch: View {
                     .foregroundStyle(compact ? LockerStyle.ink : LockerStyle.purple)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 13).frame(minHeight: compact ? 59 : 110).frame(width: compact ? 230 : 174)
+            .padding(.horizontal, 12).frame(minHeight: compact ? 64 : 110).frame(width: compact ? 275 : 191)
             .background {
                 RoundedRectangle(cornerRadius: compact ? 28 : 9)
                     .fill(.linearGradient(colors: [fill, fill.opacity(0.57)], startPoint: .topLeading,

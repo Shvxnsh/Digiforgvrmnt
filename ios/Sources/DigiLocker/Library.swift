@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import ImageIO
 import PDFKit
@@ -355,7 +356,7 @@ final class LockerLibrary: ObservableObject {
     @Published private(set) var portrait: UIImage?
     @Published var error: String?
     private let root: URL
-    private let storage: LockerStorage
+    let storage: LockerStorage
 
     init() {
         let root = URL.applicationSupportDirectory.appendingPathComponent("DigiLocker", isDirectory: true)
@@ -408,5 +409,92 @@ final class LockerLibrary: ObservableObject {
     func savePortrait(_ data: Data?) async {
         do { portrait = try await storage.savePortrait(data).flatMap { UIImage(data: $0) } }
         catch { self.error = error.localizedDescription }
+    }
+}
+
+private struct BackupEntry: Codable {
+    let document: LockerDocument
+    let pages: [Data]
+}
+
+enum BackupError: LocalizedError {
+    case tooLarge, invalid, empty
+    var errorDescription: String? {
+        switch self {
+        case .tooLarge: return "This backup supports up to 60 MB of document files."
+        case .invalid: return "Check the recovery key and backup file."
+        case .empty: return "Add at least one document before exporting."
+        }
+    }
+}
+
+extension LockerStorage {
+    private static let backupLimit = 60 * 1024 * 1024
+
+    func makeBackup() throws -> (Data, String) {
+        let records = try documents()
+        guard !records.isEmpty else { throw BackupError.empty }
+        var remaining = Self.backupLimit
+        var entries = [BackupEntry]()
+        for record in records {
+            let directory = root.appendingPathComponent(record.folder.uuidString)
+            var pages = [Data]()
+            for name in record.filenames {
+                let data = try Data(contentsOf: directory.appendingPathComponent(name), options: .mappedIfSafe)
+                guard data.count <= remaining else { throw BackupError.tooLarge }
+                remaining -= data.count
+                pages.append(data)
+            }
+            entries.append(BackupEntry(document: record, pages: pages))
+        }
+        let key = SymmetricKey(size: .bits256)
+        let encoder = PropertyListEncoder()
+        encoder.outputFormat = .binary
+        let data = try encoder.encode(entries)
+        guard data.count <= Self.backupLimit + 1024 * 1024 else { throw BackupError.tooLarge }
+        let box = try AES.GCM.seal(data, using: key)
+        guard let combined = box.combined else { throw BackupError.invalid }
+        return (combined, key.withUnsafeBytes { Data($0).base64EncodedString() })
+    }
+
+    func restoreBackup(from url: URL, key: String) throws -> Int {
+        guard let bytes = Data(base64Encoded: key.trimmingCharacters(in: .whitespacesAndNewlines)),
+              bytes.count == 32 else { throw BackupError.invalid }
+        let data = try Self.readFile(url, limit: Self.backupLimit + 2 * 1024 * 1024)
+        guard let box = try? AES.GCM.SealedBox(combined: data),
+              let plain = try? AES.GCM.open(box, using: SymmetricKey(data: bytes)),
+              let entries = try? PropertyListDecoder().decode([BackupEntry].self, from: plain),
+              !entries.isEmpty else { throw BackupError.invalid }
+        try prepare()
+        var current = try documents()
+        var ids = Set(current.map(\.id))
+        var created = [UUID]()
+        var committed = false
+        defer {
+            if !committed { for folder in created { removeFolder(folder) } }
+        }
+        for entry in entries {
+            let record = entry.document
+            guard ids.insert(record.id).inserted else { continue }
+            guard (1...Self.maximumPhotos).contains(entry.pages.count),
+                  entry.pages.reduce(0, { $0 + $1.count }) <= Self.maximumBytes else { throw BackupError.invalid }
+            let suffix = try Self.validateSuffix(record.lastFour, for: record.type)
+            let folder = UUID()
+            let directory = root.appendingPathComponent(folder.uuidString)
+            try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+            created.append(folder)
+            var filenames = [String]()
+            for (index, page) in entry.pages.enumerated() {
+                let ext = try Self.validate(page, single: entry.pages.count == 1)
+                let filename = "\(index + 1).\(ext)"
+                try page.write(to: directory.appendingPathComponent(filename), options: Self.protection)
+                filenames.append(filename)
+            }
+            current.append(LockerDocument(id: record.id, folder: folder, type: record.type, name: record.name,
+                                          filenames: filenames, lastFour: suffix))
+        }
+        if !created.isEmpty { try writeIndex(current) }
+        committed = true
+        return created.count
     }
 }
