@@ -97,6 +97,7 @@ struct LockerSettings: View {
     @State private var loading = false
 
     var body: some View {
+        let photoTitle = library.portrait == nil ? "Choose profile photo" : "Change profile photo"
         VStack(spacing: 0) {
             LockerHeader("Settings")
             ScrollView {
@@ -106,7 +107,7 @@ struct LockerSettings: View {
                         PhotosPicker(selection: $pickedPhoto, matching: .images) {
                             HStack(spacing: 15) {
                                 Image(systemName: "photo").foregroundStyle(LockerStyle.purple).frame(width: 24)
-                                Text(library.portrait == nil ? "Choose profile photo" : "Change profile photo")
+                                Text(photoTitle)
                                     .font(LockerStyle.font(16))
                                 Spacer(minLength: 0)
                                 if loading { ProgressView() }
